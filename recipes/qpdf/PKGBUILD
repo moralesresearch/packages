@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: CDDL-1.0
+# Copyright 2026 Abdon Morales
+pkgname=qpdf
+pkgver=12.4.4
+pkgrel=1
+pkgdesc="Library and command that change PDF files without redrawing them"
+arch=('x86_64')
+url="https://qpdf.sourceforge.io/"
+license=('Apache-2.0')
+depends=('openssl' 'libjpeg-turbo' 'zlib')
+makedepends=('cmake' 'pkgconf')
+source=("https://github.com/qpdf/qpdf/releases/download/v$pkgver/qpdf-$pkgver.tar.gz")
+sha512sums=('d2823c10a0eeffb7f47b0933db2543f5494be64e0a2029782f273df9be83c021a0e22054837ca06b57c2675404190d34d350cb01b8ba87a653522d9bf4aac794')
+
+build() {
+    cmake -S "qpdf-$pkgver" -B build -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_INSTALL_LIBDIR=lib \
+        -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_RPATH="/usr/lib;/opt/local/lib" \
+        -DCMAKE_PREFIX_PATH=/opt/local -DBUILD_STATIC_LIBS=OFF -DUSE_IMPLICIT_CRYPTO=OFF \
+        -DREQUIRE_CRYPTO_OPENSSL=ON -DDEFAULT_CRYPTO=openssl
+    cmake --build build --parallel
+}
+
+package() {
+    DESTDIR="$pkgdir" cmake --install build
+}

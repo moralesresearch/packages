@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: CDDL-1.0
+# Copyright 2026 Abdon Morales
+# Changes printers as root, after polkit asked for a password: review with care.
+pkgname=cups-pk-helper
+pkgver=0.2.7
+pkgrel=1
+pkgdesc="Lets an administrator change printers after a password"
+arch=('x86_64')
+url="https://www.freedesktop.org/wiki/Software/cups-pk-helper/"
+license=('GPL-2.0-or-later')
+depends=('cups' 'polkit' 'glib2')
+makedepends=('meson' 'pkgconf' 'gettext')
+source=("https://www.freedesktop.org/software/cups-pk-helper/releases/cups-pk-helper-$pkgver.tar.xz")
+sha512sums=('8f1d5dce73a52552d00eb3f54b39e03ca7ae711a0591572a25bd8926e228457628f1ee7e6ae89bda1b0ef473f860ad85bff9036ca1bc244d2cbda530bab96d40')
+
+build() {
+    arch-meson "cups-pk-helper-$pkgver" build
+    meson compile -C build
+}
+
+package() {
+    meson install -C build --destdir "$pkgdir"
+}

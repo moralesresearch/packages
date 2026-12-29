@@ -14,3 +14,10 @@ gnome-keyring
 gvfs
 lightdm
 lightdm-gtk-greeter
+qpdf
+libcupsfilters
+libppd
+cups-filters
+gutenprint
+cups-pk-helper
+system-config-printer

@@ -14,7 +14,7 @@ pkgdesc="Login screen service"
 arch=('x86_64')
 url="https://github.com/canonical/lightdm"
 license=('GPL-3.0-or-later' 'LGPL-2.0-only' 'LGPL-3.0-only')
-depends=('glib2' 'libgcrypt' 'libx11' 'libxcb' 'libxdmcp' 'libxklavier')
+depends=('glib2' 'libgcrypt' 'libx11' 'libxcb' 'libXdmcp' 'libxklavier')
 makedepends=('autoconf' 'automake' 'libtool' 'intltool' 'gtk-doc' 'gobject-introspection' 'itstool' 'yelp-tools' 'pkgconf' 'gettext')
 source=("https://github.com/CanonicalLtd/lightdm/releases/download/$pkgver/lightdm-$pkgver.tar.xz"
         'svc-lightdm' 'lightdm.xml' 'lightdm-session')

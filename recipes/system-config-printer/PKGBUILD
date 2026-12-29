@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: CDDL-1.0
+# Copyright 2026 Abdon Morales
+pkgname=system-config-printer
+pkgver=1.5.18
+pkgrel=1
+pkgdesc="Print Settings: add and change printers"
+arch=('x86_64')
+url="https://github.com/OpenPrinting/system-config-printer"
+license=('GPL-2.0-or-later')
+depends=('python' 'py313-cups' 'py313-curl' 'py313-dbus' 'py313-gobject3' 'py313-cairo' 'gtk3' 'libnotify' 'libsecret' 'cups-pk-helper')
+makedepends=('intltool' 'xmlto' 'desktop-file-utils' 'pkgconf')
+source=("https://github.com/OpenPrinting/system-config-printer/releases/download/v$pkgver/system-config-printer-$pkgver.tar.xz")
+sha256sums=('b1a69e1b4ec2add569a87aeca811a37c5361ee6ae327ec852b79e64223e34bee')
+
+build() {
+    cd "$pkgname-$pkgver"
+    export PYTHON=/opt/local/bin/python3.13
+    ./configure --prefix=/usr --sysconfdir=/etc --localstatedir=/var --disable-static \
+        --without-udev-rules --without-systemdsystemunitdir
+    make
+}
+
+package() {
+    make -C "$pkgname-$pkgver" DESTDIR="$pkgdir" install
+}
