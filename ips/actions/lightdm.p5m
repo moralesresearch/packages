@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: CDDL-1.0
+# Copyright 2026 Abdon Morales
+group groupname=lightdm
+user username=lightdm group=lightdm gcos-field="Login screen" home-dir=/var/lib/lightdm login-shell=/usr/bin/false ftpuser=false password=*LK*
+dir path=var/lib/lightdm owner=lightdm group=lightdm mode=0750
+dir path=var/lib/lightdm-data owner=lightdm group=lightdm mode=1770
+dir path=var/log/lightdm owner=root group=sys mode=0755
+dir path=var/cache/lightdm owner=root group=sys mode=0755
+set-attributes path=etc/lightdm/keys.conf mode=0600

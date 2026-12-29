@@ -10,7 +10,7 @@ system uses that name.
 
 | Folder | Holds |
 | --- | --- |
-| [`ips/`](ips/) | Turns built packages into an IPS repository, and that into plain files for GitHub Pages |
+| [`ips/`](ips/) | Turns built packages into an IPS repository, and that into plain files for GitHub Pages. `actions/` adds the users, folders and file modes a package needs |
 | [`web/`](web/) | The website, made from that repository |
 
 They are built by [SunPort](https://github.com/moralesresearch/SunPort), our

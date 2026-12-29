@@ -14,6 +14,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 PUB = 'opensun-os'
 LOCAL = '/opt/local/'
+HERE = os.path.dirname(os.path.abspath(__file__))
+SYSTEM_DIRS = ('opt', 'etc', 'usr', 'var', 'var/lib', 'var/log', 'var/cache', 'lib', 'opt/local', 'etc/xdg', 'etc/dbus-1')
 
 
 def run(*cmd, ok=(0,), **kw):
@@ -51,23 +53,53 @@ class Package:
         self.base = os.path.join(work, 'manifests', name.replace('/', '%2F'))
 
     def manifest(self):
+        extra, change = self.extra_actions()
+        seen = set()
         lines = [f'set name=pkg.fmri value=pkg://{PUB}/{self.fmri}']
         lines += [f'set name={k} value={esc(str(v))}' for k, v in self.attrs if v]
         for line in run('pkgsend', 'generate', self.tree).splitlines():
             # /opt, /etc and the like belong to the system: name only our own directories.
             m = re.match(r'dir .*\bpath=(\S+)', line)
-            if m and m.group(1) in ('opt', 'etc', 'usr', 'var', 'lib', 'opt/local', 'etc/xdg', 'etc/dbus-1'):
+            if m and (m.group(1) in SYSTEM_DIRS or m.group(1).startswith('lib/svc')):
                 continue
             line = re.sub(r'\bowner=\S+', 'owner=root', line)
             line = re.sub(r'\bgroup=\S+', 'group=' + ('sys' if m else 'bin'), line)
             if re.search(r'\bpath=(opt/local/)?etc/', line) and line.startswith('file'):
                 line += ' preserve=renamenew'     # keep what the administrator changed
+            if re.search(r'\bpath=lib/svc/manifest/', line):
+                line += ' restart_fmri=svc:/system/manifest-import:default'   # registers the service
+            path = re.search(r'\bpath=(\S+)', line).group(1)
+            seen.add(path)
+            if m and path in extra:
+                continue                           # ours below says who owns it
+            for k, v in change.get(path, {}).items():
+                line = re.sub(rf'\b{k}=\S+', f'{k}={v}', line)
             lines.append(line)
+        missing = set(change) - seen
+        if missing:
+            sys.exit(f"{self.name}: ips/actions names files that are not there: {' '.join(sorted(missing))}")
+        lines += extra.values()
         with open(self.base + '.p5m', 'w') as f:
             f.write('\n'.join(lines) + '\n')
         dep = run('pkgdepend', 'generate', '-md', self.tree, self.base + '.p5m', ok=(0, 1))
         with open(self.base + '.dep', 'w') as f:
             f.write(dep)
+
+    def extra_actions(self):
+        """Users, folders and file modes a build cannot carry, from ips/actions/NAME.p5m."""
+        f, extra, change = f"{HERE}/actions/{self.name.split('/')[-1]}.p5m", {}, {}
+        if not self.key or not os.path.exists(f):
+            return extra, change
+        for line in open(f):
+            line = line.strip()
+            if not line or line[0] == '#':
+                continue
+            path = re.search(r'\bpath=(\S+)', line)
+            if line.startswith('set-attributes '):
+                change[path.group(1)] = dict(w.split('=', 1) for w in line.split()[1:] if not w.startswith('path='))
+            else:
+                extra[path.group(1) if path else line] = line
+        return extra, change
 
     def add_needs(self, known):
         """pkgdepend sees libraries and scripts. Add what is only named in the recipe."""

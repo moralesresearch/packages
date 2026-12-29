@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: CDDL-1.0
+# Copyright 2026 Abdon Morales
+group groupname=messagebus
+user username=messagebus group=messagebus gcos-field="D-Bus message bus" home-dir=/ login-shell=/usr/bin/false ftpuser=false password=*LK*
+set-attributes path=opt/opensun/lib/dbus-daemon/dbus-daemon-launch-helper group=messagebus mode=4750

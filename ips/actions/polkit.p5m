@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: CDDL-1.0
+# Copyright 2026 Abdon Morales
+group groupname=polkitd
+user username=polkitd group=polkitd gcos-field="polkit" home-dir=/ login-shell=/usr/bin/false ftpuser=false password=*LK*
+set-attributes path=opt/opensun/bin/pkexec mode=4555
+set-attributes path=opt/opensun/lib/polkit-1/polkit-agent-helper-1 mode=4555
+dir path=etc/polkit-1/rules.d owner=root group=polkitd mode=0750
