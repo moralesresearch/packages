@@ -14,7 +14,7 @@ sha512sums=('4897f8bcaa4e8d1eb73f797080e30bc6a442729d93f1ab958add719fe8cd7a30777
 
 build() {
     # msghdr and the other POSIX forms of sockets.
-    export CFLAGS+=" -D_XOPEN_SOURCE=600 -D__EXTENSIONS__" LDFLAGS+=" -lsocket -lnsl"
+    export CFLAGS+=" -D_XOPEN_SOURCE=600 -D__EXTENSIONS__" LDFLAGS+=" -lsocket -lnsl -R/usr/lib/gvfs"
     # Off: what needs Linux (udisks, udev, systemd, FUSE) or online accounts.
     arch-meson "gvfs-$pkgver" build -Dudisks2=false -Dgudev=false \
         -Dlogind=false -Dfuse=false -Dgoa=false -Dgoogle=false \
