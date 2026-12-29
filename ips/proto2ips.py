@@ -9,13 +9,15 @@ BUILDS_DIR is what SunPort hands over: index.json, NAME-KEY.tgz (the installed
 files, rooted at /) and NAME-KEY.json. Libraries that still come from pkgsrc's binaries in
 /opt/local are published too, as pkgsrc/NAME, so that an install is complete.
 """
-import argparse, json, os, re, shutil, subprocess, sys
+import argparse, hashlib, json, os, re, shutil, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 
 PUB = 'opensun-os'
 LOCAL = '/opt/local/'
 HERE = os.path.dirname(os.path.abspath(__file__))
-SYSTEM_DIRS = ('opt', 'etc', 'usr', 'var', 'var/lib', 'var/log', 'var/cache', 'lib', 'opt/local', 'etc/xdg', 'etc/dbus-1')
+SYSTEM_DIRS = {'opt', 'etc', 'usr', 'var', 'lib', 'opt/local'}   # and all that the base system has, see main()
+CACHE = 'desktop/desktop-cache'                    # our service that rebuilds icon, font and schema lists
+CACHED = re.compile(r'opt/(opensun|local)/(share/(glib-2\.0/schemas|mime/packages|applications|icons|fonts|gconf/schemas)|lib/(gio/modules|gdk-pixbuf-2\.0|gtk-2\.0))/')
 
 
 def run(*cmd, ok=(0,), **kw):
@@ -60,7 +62,7 @@ class Package:
         for line in run('pkgsend', 'generate', self.tree).splitlines():
             # /opt, /etc and the like belong to the system: name only our own directories.
             m = re.match(r'dir .*\bpath=(\S+)', line)
-            if m and (m.group(1) in SYSTEM_DIRS or m.group(1).startswith('lib/svc')):
+            if m and m.group(1) in SYSTEM_DIRS:
                 continue
             line = re.sub(r'\bowner=\S+', 'owner=root', line)
             line = re.sub(r'\bgroup=\S+', 'group=' + ('sys' if m else 'bin'), line)
@@ -70,6 +72,9 @@ class Package:
                 line += ' restart_fmri=svc:/system/manifest-import:default'   # registers the service
             path = re.search(r'\bpath=(\S+)', line).group(1)
             seen.add(path)
+            if line.startswith('file') and CACHED.match(path):
+                line += ' restart_fmri=svc:/application/opensun/desktop-cache:default'
+                self.needs.append(CACHE)
             if m and path in extra:
                 continue                           # ours below says who owns it
             for k, v in change.get(path, {}).items():
@@ -109,6 +114,24 @@ class Package:
             for n in sorted(set(self.needs) - have - {self.name}):
                 if n in known:
                     f.write(f'depend fmri=pkg:/{known[n].split(",")[0]} type=require\n')
+
+
+def same_folders(every):
+    """pkg refuses two packages that disagree about a folder: use the stricter mode."""
+    rule, modes = re.compile(r'^dir .*?mode=(\d+).*?path=(\S+)', re.M), {}
+    for p in every:
+        for mode, path in rule.findall(open(p.base + '.p5m').read()):
+            modes.setdefault(path, set()).add(mode)
+    differ = {k: min(v) for k, v in modes.items() if len(v) > 1}
+    if differ:
+        print('folders with more than one mode:', differ)
+    for p in every if differ else ():
+        for end in ('.p5m', '.dep'):
+            lines = open(p.base + end).read().splitlines(1)
+            with open(p.base + end, 'w') as f:
+                for line in lines:
+                    m = re.search(r'\bpath=(\S+)', line) if line.startswith('dir ') else None
+                    f.write(re.sub(r'\bmode=\d+', 'mode=' + differ[m.group(1)], line) if m and m.group(1) in differ else line)
 
 
 def pkgsrc_of(path):
@@ -242,9 +265,17 @@ def main():
             ('pkg.summary', comment[0] if comment else name), ('pkg.human-version', ver), ('variant.arch', 'i386'),
             ('org.opensun-os.license', lic and lic.group(1)), ('org.opensun-os.origin', 'pkgsrc.smartos.org trunk')]))
 
+    SYSTEM_DIRS.update(run('pkg', 'contents', '-H', '-t', 'dir', '-o', 'path').split())
+    tree = f'{a.work}/tree/desktop-cache'
+    shutil.copytree(HERE + '/desktop-cache', tree)
+    cache = Package(CACHE, f'{CACHE}@1.0,{release}-1', tree, a.work, [], [
+        ('pkg.summary', 'Keeps icon, font, file type and settings lists up to date'), ('variant.arch', 'i386'), ('org.opensun-os.license', 'CDDL-1.0')])
+    cache.key = hashlib.sha256(b''.join(open(os.path.join(d, f), 'rb').read() for d, _, fs in sorted(os.walk(tree)) for f in sorted(fs))).hexdigest()[:16]
+    ours.append(cache)
     every = ours + pkgs
     with ThreadPoolExecutor(os.cpu_count()) as ex:
         list(ex.map(Package.manifest, every))
+    same_folders(every)
     owner, clash = {}, []
     for p in every:
         for path in re.findall(r'^(?:file|link|hardlink) .*?\bpath=(\S+)', open(p.base + '.p5m').read(), re.M):

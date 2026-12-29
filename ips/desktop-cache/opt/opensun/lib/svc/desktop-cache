@@ -1,0 +1,45 @@
+#!/bin/bash
+# SPDX-License-Identifier: CDDL-1.0
+# Copyright 2026 Abdon Morales
+#
+# Rebuilds the lists that programs read instead of searching folders: settings
+# schemas, icons, file types, fonts, and GTK's modules. IPS packages have no
+# install scripts, so pkg restarts this service when it changes such files. It
+# also runs at boot, and skips what has not changed.
+P=/opt/opensun L=/opt/local
+export PATH=$P/bin:$L/bin:$L/sbin:/usr/bin:/usr/sbin:/sbin LC_ALL=C.UTF-8
+export XDG_DATA_DIRS=$P/share:$L/share HOME=/var/tmp
+stamps=/var/opensun/desktop-cache
+mkdir -p "$stamps" || exit 95                  # $SMF_EXIT_ERR_FATAL
+
+# update NAME FOLDER COMMAND...: run COMMAND if anything in FOLDER is newer than last time
+update() {
+    local name=$1 dir=$2 t; shift 2
+    [ -d "$dir" ] && command -v "$1" >/dev/null || return 0
+    t=$stamps/$name
+    [ -e "$t" ] && [ -z "$(find "$dir" \( -newer "$t" -o -cnewer "$t" \) ! -name '*cache*' ! -name '*.compiled' ! -path "$dir" -print | head -1)" ] && return 0
+    if "$@"; then touch "$t"; echo "$name: updated"; else echo "$name: failed"; fi
+}
+
+gconf_schemas() {
+    GCONF_CONFIG_SOURCE=$(gconftool-2 --get-default-source) \
+        gconftool-2 --makefile-install-rule "$P"/share/gconf/schemas/*.schemas >/dev/null
+}
+
+for d in $P $L; do
+    n=${d##*/}
+    update "$n-schemas" $d/share/glib-2.0/schemas glib-compile-schemas $d/share/glib-2.0/schemas
+    update "$n-mime" $d/share/mime/packages update-mime-database $d/share/mime
+    update "$n-applications" $d/share/applications update-desktop-database -q $d/share/applications
+    update "$n-gio" $d/lib/gio/modules gio-querymodules $d/lib/gio/modules
+    for theme in $d/share/icons/*/index.theme; do
+        [ -e "$theme" ] || continue
+        theme=${theme%/index.theme}
+        update "$n-icons-${theme##*/}" "$theme" gtk-update-icon-cache -q -f "$theme"
+    done
+done
+update gconf $P/share/gconf/schemas gconf_schemas
+update pixbuf $L/lib/gdk-pixbuf-2.0 gdk-pixbuf-query-loaders --update-cache
+update gtk2-modules $P/lib/gtk-2.0 gtk-query-immodules-2.0 --update-cache
+update fonts $L/share/fonts fc-cache -f
+exit 0

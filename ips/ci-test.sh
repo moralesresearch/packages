@@ -66,8 +66,13 @@ say install
 pkg install -v "desktop/$1" 2>&1 | tail -40; [ "${PIPESTATUS[0]}" = 0 ] || die install
 pkg verify -v "desktop/$1" 'pkgsrc/*' | tail -5
 pkg contents -H -t depend -o type,fmri "desktop/$1"
+cache() {   # wait until the service that rebuilds the icon and schema lists is done
+    for i in $(seq 60); do [ "$(svcs -Ho state,nstate desktop-cache | tr -d ' ')" = online- ] && break; sleep 5; done
+    svcs desktop-cache; tail -30 "$(svcs -L desktop-cache)"
+}
 say run
-pkg install pkgsrc/modular-xorg-server pkgsrc/dejavu-ttf pkgsrc/gnome-icon-theme 2>&1 | tail -4
+pkg install --sync-actuators pkgsrc/modular-xorg-server pkgsrc/dejavu-ttf pkgsrc/gnome-icon-theme 2>&1 | tail -4
+cache
 bash ips/run-shot.sh $R/installed.xwd gcalctool; ran=$?
 
 say update
@@ -77,8 +82,9 @@ pkg update "desktop/$1" 2>&1 | tail -5; [ "${PIPESTATUS[0]}" = 0 ] || die update
 pkg list -v "desktop/$1" | tee /dev/stderr | grep -q -- '-2:' || die "still the old version"
 
 say "the whole desktop"
-pkg install 'desktop/*' 2>&1 | grep -v '^Download: *[0-9]' | tail -40; [ "${PIPESTATUS[0]}" = 0 ] && echo "ALL INSTALLED"
+pkg install --sync-actuators 'desktop/*' 2>&1 | grep -v '^Download: *[0-9]' | tail -40; [ "${PIPESTATUS[0]}" = 0 ] && echo "ALL INSTALLED"
 pkg list 'desktop/*' | tail -60
+cache
 echo "libraries that programs do not find:"
 find /opt/opensun -type f \( -perm -u+x -o -name '*.so*' \) | while read -r f; do
     ldd "$f" 2>/dev/null | grep 'not found' | awk -v f="$f" '{print "  " f ": " $1}'; done | sort | uniq | head -60

@@ -1,0 +1,21 @@
+<?xml version="1.0"?>
+<!DOCTYPE service_bundle SYSTEM "/usr/share/lib/xml/dtd/service_bundle.dtd.1">
+<!-- SPDX-License-Identifier: CDDL-1.0
+     Copyright 2026 Abdon Morales -->
+<service_bundle type="manifest" name="opensun-desktop-cache">
+  <service name="application/opensun/desktop-cache" type="service" version="1">
+    <create_default_instance enabled="true"/>
+    <single_instance/>
+    <dependency name="filesystem" grouping="require_all" restart_on="none" type="service">
+      <service_fmri value="svc:/system/filesystem/local"/>
+    </dependency>
+    <exec_method type="method" name="start" exec="/opt/opensun/lib/svc/desktop-cache" timeout_seconds="600"/>
+    <exec_method type="method" name="stop" exec=":true" timeout_seconds="60"/>
+    <property_group name="startd" type="framework">
+      <propval name="duration" type="astring" value="transient"/>
+    </property_group>
+    <template>
+      <common_name><loctext xml:lang="C">Desktop icon, font, file type and settings lists</loctext></common_name>
+    </template>
+  </service>
+</service_bundle>
