@@ -61,7 +61,8 @@ jobs:
       - name: Was the site published before?
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
-          for d in $(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=github-pages&per_page=100" --jq '.[].id'); do
+          ids=$(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=github-pages&per_page=100" --jq '.[].id')   # stops here on an error
+          for d in $ids; do
             gh api "repos/$GITHUB_REPOSITORY/deployments/$d/statuses" --jq '.[].state' > states
             grep -q '^success' states && { echo yes; exit 0; }
           done
@@ -87,9 +88,9 @@ jobs:
           for f in *.xwd; do [ -f $f ] && python3 ../ips/xwd2png.py $f ${f%.xwd}.png && rm $f; done
           # For readers that can see the log but not fetch files.
           for f in *.png; do [ -f $f ] && { echo; echo "BEGIN $f"; base64 -w 200 $f; echo "END $f"; }; done
-          mkdir -p t && tar xzf site2.tar.gz -C t && { echo; echo "BEGIN site"; (cd t && tar cJf - catalog manifest versions publisher status) | base64 -w 200; echo "END site"; du -sh t; }
+          t=$RUNNER_TEMP/t; mkdir -p $t && tar xzf site2.tar.gz -C $t && { echo; echo "BEGIN site"; (cd $t && tar cJf - catalog manifest versions publisher status) | base64 -w 200; echo "END site"; du -sh $t; }
           true
-      - run: python3 web/build.py results/t https://moralesresearch.github.io/packages/ && rm -r results/t
+      - run: python3 web/build.py "$RUNNER_TEMP/t" https://moralesresearch.github.io/packages/
       - uses: actions/upload-artifact@v4
         if: always()
         with:

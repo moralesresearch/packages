@@ -34,9 +34,9 @@ def run(*cmd, ok=(0,), **kw):
 
 def ips_version(v):
     """IPS versions are dotted numbers without leading zeros: 3.2.6.11.g07808097 -> 3.2.6.11. The original is kept in pkg.human-version."""
+    v = re.sub(r'\.g[0-9a-f]{7,}$', '', v)       # a git hash says nothing about order
     if re.search(r'(?i)\d[._~-]?((alpha|beta|rc|pre|dev)[._-]?|[ab](?=\d))\d*(\.\d+)*$', v):
         sys.exit(f'{v}: a test version would count as newer than the final one')
-    v = re.sub(r'\.g[0-9a-f]{7,}$', '', v)       # a git hash says nothing about order
     v = re.sub(r'(?<=\d)([a-z])$', lambda m: '.%d' % (ord(m.group(1)) - 96), v)   # 1.1.1w
     nums = [str(int(n)) for n in re.findall(r'\d+', v)]
     return '.'.join(nums) or '0'

@@ -61,7 +61,7 @@ names() { pkgrepo -s $1 list -H | awk '{print $2}' | sort -u; }
 [ -n "$(names $W/pub)" ] && [ "$(names $W/pub)" = "$(names $W/pub2)" ] || die "the copy is not complete"
 check_version $W/pub2 $n.2
 "$PY" ips/static_site.py $W/pub2 $W/site2 || die export
-mb=$(du -sm $W/site2 | cut -f1); echo "$mb MB"; [ $mb -lt 950 ] || die "too large for GitHub Pages, which takes 1 GB"
+mb=$(du -sm $W/site2 | cut -f1); echo "$mb MB"; [ $mb -lt 850 ] || die "too large for GitHub Pages, which takes 1 GB"
 
 say "the whole desktop, for this test only"
 cp -r $W/pub2 $W/repo
