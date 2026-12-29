@@ -46,8 +46,8 @@ ls /usr/lib/pkg.depotd && { /usr/lib/pkg.depotd -d $W/repo -p 8001 --readonly >$
   for p in en/index.shtml en/catalog.shtml versions/0 publisher/0; do curl -s -o "$R/depotd-$(basename $p).txt" -w "$p %{http_code} %{size_download}\n" http://127.0.0.1:8001/$p; done; kill $!; }
 
 say "clean system"
-mv /opt/local /opt/local.build; mv /opt/opensun /opt/opensun.build
-export PATH=/usr/bin:/usr/sbin:/sbin
+export PATH=/usr/bin:/usr/sbin:/sbin; hash -r
+mv /opt/local /opt/local.build && mv /opt/opensun /opt/opensun.build || die "clean up"
 (cd $W/www && exec "$PY" -m http.server 8000 >"$top/$R/http.log" 2>&1) & sleep 3
 pkg set-publisher -O http://127.0.0.1:8000/ opensun-os || die set-publisher
 pkg list -af 'pkg://opensun-os/desktop/*'
@@ -68,5 +68,5 @@ pkg list -v "desktop/$1" | tee /dev/stderr | grep -q -- '-2:' || die "still the 
 say "requests the client made"
 sed -E 's/.*"(GET|POST|HEAD) ([^ ]*) .*" ([0-9]+).*/\1 \2 \3/; s#/(file/1)/[0-9a-f]+#/\1/HASH#; s#/manifest/0/.* #/manifest/0/NAME #' $R/http.log | sort | uniq -c | sort -rn | head -20
 pack $W/www site2
-[ $ran = 0 ] || die "gcalctool did not run"
-echo; echo "ALL PASSED"
+[ $ran = 0 ] && echo "PROGRAM RUNS"
+echo; echo "INSTALL AND UPDATE PASSED"

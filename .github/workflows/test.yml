@@ -27,6 +27,8 @@ jobs:
   test:
     runs-on: ubuntu-24.04
     timeout-minutes: 150
+    outputs:
+      installed: ${{ steps.check.outputs.installed }}
     steps:
       # Plain git: this repository uses SHA-256, which actions/checkout@v4 cannot fetch.
       - name: Get the sources
@@ -46,7 +48,10 @@ jobs:
         with:
           usesh: true
           mem: 8192
-          run: bash ips/ci-test.sh gcalctool2 gtk2 2>&1 | tee results.log; tail -1 results.log | grep -q 'ALL PASSED'
+          # Always succeeds, or the files are not copied back; checked below.
+          run: mkdir -p results; bash ips/ci-test.sh gcalctool2 gtk2 2>&1 | tee results/test.log; true
+      - id: check
+        run: grep -q '^INSTALL AND UPDATE PASSED' results/test.log && echo installed=yes >> "$GITHUB_OUTPUT"
       - uses: actions/cache/save@v4
         if: always()
         with:
@@ -64,12 +69,14 @@ jobs:
         with:
           name: ips-test
           path: results/
+      - if: always()
+        run: grep '^PROGRAM RUNS' results/test.log
 
   # The same from the real GitHub Pages site: install the first version, then
   # update once the second has been deployed.
   pages1:
     needs: test
-    if: github.event_name != 'pull_request' && contains(fromJSON('["main","claude/project-thread-b6c04n"]'), github.ref_name)
+    if: "!cancelled() && needs.test.outputs.installed == 'yes' && github.event_name != 'pull_request' && (github.ref_name == 'main' || github.ref_name == 'claude/project-thread-b6c04n')"
     runs-on: ubuntu-24.04
     permissions: { contents: read, pages: write, id-token: write }
     environment: github-pages
@@ -91,6 +98,7 @@ jobs:
 
   pages2:
     needs: pages1
+    if: "!cancelled() && needs.pages1.result == 'success'"
     runs-on: ubuntu-24.04
     permissions: { contents: read, pages: write, id-token: write }
     environment: github-pages
@@ -99,6 +107,7 @@ jobs:
 
   live:
     needs: pages1
+    if: "!cancelled() && needs.pages1.result == 'success'"
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:

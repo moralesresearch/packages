@@ -54,7 +54,7 @@ class Package:
                 continue
             line = re.sub(r'\bowner=\S+', 'owner=root', line)
             line = re.sub(r'\bgroup=\S+', 'group=' + ('sys' if m else 'bin'), line)
-            if re.search(r'\bpath=etc/', line) and line.startswith('file'):
+            if re.search(r'\bpath=(opt/local/)?etc/', line) and line.startswith('file'):
                 line += ' preserve=renamenew'     # keep what the administrator changed
             lines.append(line)
         with open(self.base + '.p5m', 'w') as f:
@@ -80,6 +80,16 @@ def elf_needs(tree):
             out = subprocess.run(['ldd', p], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True).stdout
             found |= {m for m in re.findall(r'=>\s+(\S+)', out) if m.startswith(LOCAL)}
     return found
+
+
+def made_by_scripts(full):
+    """Settings files and empty folders that a pkgsrc install script creates."""
+    out = []
+    for kind, path in re.findall(r'^# (FILE|DIR|PERMS): (\S+)', run('pkg_info', '-qi', full, ok=(0, 1)), re.M):
+        path = path if path.startswith('/') else LOCAL + path
+        if path.startswith(LOCAL) and os.path.lexists(path):
+            out.append(path.rstrip('/').lstrip('/'))
+    return list(dict.fromkeys(out))
 
 
 def pkgsrc_closure(start):
@@ -133,12 +143,15 @@ def main():
         need |= elf_needs(tree)
         ours.append(p)
     # What a program opens by name (themes, icons, fonts) ldd cannot see; --extra names those.
+    conf = 0
     start = {pkgsrc_of(f) for f in need} | {run('pkg_info', '-e', e).strip() for e in a.extra}
     for full in sorted(pkgsrc_closure(start - {None, ''})):
         name, ver = re.match(r'(.+)-(\d[^-]*)$', full).groups()
         tree = f'{a.work}/tree/pkgsrc-{name}'
         os.makedirs(tree)
         files = [f[1:] for f in run('pkg_info', '-qL', full).splitlines() if f.startswith('/') and os.path.lexists(f)]
+        extra = [f for f in made_by_scripts(full) if f not in files]
+        conf += len(extra); files += extra
         if not files:                              # a meta package
             continue
         with open(a.work + '/list', 'w') as f:
@@ -175,7 +188,7 @@ def main():
         summary.append((p.fmri, sum(1 for l in open(res) if l.startswith('depend')),
                         sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(p.tree) for f in fs if not os.path.islink(os.path.join(d, f)))))
     run('pkgrepo', '-s', a.repo, 'refresh')
-    print(f'{len(ours)} of ours, {len(pkgs)} from pkgsrc; {new} new')
+    print(f'{len(ours)} of ours, {len(pkgs)} from pkgsrc ({conf} settings files and folders made by install scripts); {new} new')
     for s in summary:
         print('  %-60s %3d depends %10d bytes' % s)
     if unresolved:
