@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: CDDL-1.0
+# Copyright 2026 Abdon Morales
+# The desktop's login screen settings. 1.x's package of this name also holds
+# settings for MATE and starts Linux services; none of that applies here.
+pkgname=opensun-desktop
+pkgver=2026.12
+pkgrel=1
+pkgdesc="OpenSun OS desktop: login screen with Nimbus, and printing"
+arch=('any')
+url="https://github.com/moralesresearch/packages"
+license=('CDDL-1.0')
+depends=('opensun-branding' 'opensun-chime' 'lightdm' 'lightdm-gtk-greeter' 'nimbus-gtk-theme'
+         'cups' 'cups-filters' 'cups-pk-helper' 'ghostscript' 'gutenprint' 'system-config-printer')
+source=('50-opensun.conf' 'lightdm-gtk-greeter.conf' 'lightdm-greeter-session')
+sha256sums=('SKIP' 'SKIP' 'SKIP')
+
+package() {
+    # In etc because LightDM finds share only through XDG_DATA_DIRS.
+    install -Dm644 50-opensun.conf "$pkgdir/etc/lightdm/lightdm.conf.d/50-opensun.conf"
+    # A drop-in for the login screen, which has its own main file.
+    install -Dm644 lightdm-gtk-greeter.conf "$pkgdir/usr/share/lightdm/lightdm-gtk-greeter.conf.d/50-opensun.conf"
+    install -Dm755 lightdm-greeter-session "$pkgdir/usr/bin/lightdm-greeter-session"
+}

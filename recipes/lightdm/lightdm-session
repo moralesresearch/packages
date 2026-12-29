@@ -8,7 +8,8 @@ for f in /etc/profile "$HOME/.profile" /etc/xprofile "$HOME/.xprofile"; do
     [ -r "$f" ] && . "$f"
 done
 PATH=/usr/bin:/opt/local/bin:$PATH
-export PATH
+XDG_DATA_DIRS=${XDG_DATA_DIRS:-/usr/share:/opt/local/share}
+export PATH XDG_DATA_DIRS
 
 [ -r "$HOME/.Xresources" ] && xrdb -nocpp -merge "$HOME/.Xresources"
 [ -r "$HOME/.Xmodmap" ] && xmodmap "$HOME/.Xmodmap"
