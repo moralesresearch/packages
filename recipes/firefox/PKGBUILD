@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: CDDL-1.0
+# Copyright 2026 Abdon Morales
+# Firefox, with OpenIndiana's patches for illumos (under Firefox's license).
+# Left out: 05, which names one Python, and 08, OpenIndiana's start page.
+#
+# Built without Mozilla's name and logo: those need Mozilla's permission
+# for a changed Firefox. The program calls itself "Nightly" instead.
+pkgname=firefox
+pkgver=162.0.2
+pkgrel=1
+pkgdesc="Web browser"
+arch=('x86_64')
+url="https://www.mozilla.org/firefox/"
+license=('MPL-2.0')
+depends=('gtk3' 'dbus-glib' 'libxt' 'mime-types' 'nss' 'nspr' 'ffmpeg' 'pixman' 'pulseaudio')
+makedepends=('rust' 'cbindgen' 'clang' 'llvm' 'nodejs' 'nasm' 'python' 'zip' 'unzip' 'm4' 'pkgconf')
+source=("https://ftp.mozilla.org/pub/firefox/releases/$pkgver/source/firefox-$pkgver.source.tar.xz")
+sha256sums=('179f6e2001555ac363f766f7cd1d846799e134b45f27edf870491ad776fd33e9')
+
+build() {
+    cd "firefox-$pkgver"
+    export MOZBUILD_STATE_PATH="$PWD/../mozbuild" MACH_BUILD_PYTHON_NATIVE_PACKAGE_SOURCE=none
+    export MOZCONFIG="$PWD/mozconfig" CXXFLAGS+=" -Wno-invalid-offsetof -fpermissive" CFLAGS+=" -D__int8_t_defined"
+    cat > mozconfig <<END
+ac_add_options --enable-application=browser
+ac_add_options --prefix=/usr
+ac_add_options --host=x86_64-unknown-illumos
+ac_add_options --target=x86_64-unknown-illumos
+ac_add_options --enable-release
+ac_add_options --enable-optimize
+ac_add_options --disable-debug-symbols
+ac_add_options --disable-crashreporter
+ac_add_options --disable-tests
+ac_add_options --disable-updater
+ac_add_options --enable-update-channel=default
+ac_add_options --enable-pulseaudio
+ac_add_options --enable-system-pixman
+ac_add_options --with-system-zlib
+ac_add_options --with-intl-api
+ac_add_options --with-clang-path=/opt/local/bin/clang
+ac_add_options --with-libclang-path=/opt/local/lib
+ac_add_options --without-wasm-sandboxed-libraries
+END
+    ./mach build
+}
+
+package() {
+    cd "firefox-$pkgver"
+    DESTDIR="$pkgdir" ./mach install
+}
