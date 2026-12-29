@@ -89,8 +89,8 @@ say install
 pkg install -v "desktop/$1" test/repository-check 2>&1 | tail -40; [ "${PIPESTATUS[0]}" = 0 ] || die install
 pkg verify -v "desktop/$1" 'pkgsrc/*' > $W/v.log 2>&1; rc=$?; tail -5 $W/v.log; [ $rc = 0 ] || die "installed files"
 echo "everything on the site fits together:"   # a plan only
-pkg install -nv 'desktop/*' 'editor/*' shell/bash-completion 'pkgsrc/*' > $W/plan.log 2>&1; rc=$?
-grep -i 'packages to\|estimated space to' $W/plan.log; [ $rc = 0 ] || { tail -40 $W/plan.log; die "installing everything"; }
+pkg install -n 'desktop/*' 'editor/*' shell/bash-completion 'pkgsrc/*' > $W/plan.log 2>&1; rc=$?
+grep -i 'packages to' $W/plan.log; [ $rc = 0 ] || { tail -40 $W/plan.log; die "installing everything"; }
 pkg contents -H -t depend -o type,fmri "desktop/$1"
 cache() {   # wait until the service that rebuilds the icon and schema lists is done
     sleep 5                                  # pkg only asks for the restart

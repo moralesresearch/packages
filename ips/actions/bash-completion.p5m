@@ -1,0 +1,2 @@
+# Bash packages of other illumos systems have a file of this name for their own copy.
+set-attributes path=etc/profile.d/bash_completion.sh to=etc/profile.d/opensun-bash-completion.sh

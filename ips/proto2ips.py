@@ -120,6 +120,7 @@ class Package:
             if m and path in extra:
                 continue                           # ours below says who owns it
             for k, v in change.get(path, {}).items():
+                k = {'to': 'path'}.get(k, k)       # to= installs it under another name
                 line = re.sub(rf'\b{k}=\S+', f'{k}={v}', line)
             mode = re.search(r'\bmode=(\d+)', line)
             if line.startswith('file') and mode and int(mode.group(1), 8) & 0o6000:
