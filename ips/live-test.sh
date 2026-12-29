@@ -10,11 +10,11 @@ for f in versions/0/ publisher/0/ catalog/1/catalog.attrs; do curl -sI "$url$f" 
 pkg set-publisher -g "$url" opensun-os || die set-publisher
 # The host refuses a client that asks for too many files. pkg keeps what it has.
 install() {
-    for i in $(seq 40); do
+    for i in $(seq 90); do
         pkg install "$@" > /tmp/install.log 2>&1 && { echo "installed at try $i"; return 0; }
-        grep -q 'Too Many Requests' /tmp/install.log || { tail -20 /tmp/install.log; return 1; }
-        echo "$(date +%T) refused at try $i, files here: $(find /var/pkg/publisher /var/pkg/cache -type f 2>/dev/null | wc -l)"
-        sleep 60
+        grep -Eq 'Too Many Requests|Service Unavailable' /tmp/install.log || { tail -20 /tmp/install.log; return 1; }
+        echo "$(date +%T) $(grep -Eo "Too Many Requests|Service Unavailable" /tmp/install.log | head -1) at try $i, files here: $(find /var/pkg/publisher /var/pkg/cache -type f 2>/dev/null | wc -l)"
+        sleep 20
     done
     return 1
 }
