@@ -10,10 +10,12 @@ files, rooted at /) and NAME-KEY.json. Libraries that still come from pkgsrc's b
 /opt/local are published too, as pkgsrc/NAME, so that an install is complete.
 """
 import argparse, hashlib, json, os, re, shutil, subprocess, sys
+from urllib.parse import unquote
 from concurrent.futures import ThreadPoolExecutor
 
 PUB = 'opensun-os'
 LOCAL = '/opt/local/'
+REPACK = '1'                                       # raise it to publish everything again, changed by this program
 HERE = os.path.dirname(os.path.abspath(__file__))
 SYSTEM_DIRS = {'opt', 'etc', 'usr', 'var', 'lib', 'opt/local'}   # and all that the base system has, see main()
 CACHE = 'desktop/desktop-cache'                    # our service that rebuilds icon, font and schema lists
@@ -31,14 +33,13 @@ def run(*cmd, ok=(0,), **kw):
 
 
 def ips_version(v):
-    """IPS versions are dotted numbers without leading zeros: 2.32.2nb3 -> 2.32.2.3,
-    3.2.6.11.g07808097 -> 3.2.6.11. The original is kept in pkg.human-version."""
-    nb = re.search(r'nb(\d+)$', v)
-    v = re.sub(r'nb\d+$', '', v)
+    """IPS versions are dotted numbers without leading zeros: 3.2.6.11.g07808097 -> 3.2.6.11. The original is kept in pkg.human-version."""
+    if re.search(r'\d[._-]?((alpha|beta|rc|pre)\d*|[ab]\d+)$', v):
+        sys.exit(f'{v}: a test version would count as newer than the final one')
     v = re.sub(r'\.g[0-9a-f]{7,}$', '', v)       # a git hash says nothing about order
     v = re.sub(r'(?<=\d)([a-z])$', lambda m: '.%d' % (ord(m.group(1)) - 96), v)   # 1.1.1w
     nums = [str(int(n)) for n in re.findall(r'\d+', v)]
-    return '.'.join(nums + ([nb.group(1)] if nb else [])) or '0'
+    return '.'.join(nums) or '0'
 
 
 def esc(s):
@@ -50,12 +51,41 @@ def stem(name):
     return {'pico': 'editor/', 'bash-completion': 'shell/'}.get(name, 'desktop/') + name
 
 
-class Package:
-    key = None                                     # names the build; None for pkgsrc's
+def published(repo):
+    """The newest version of each package in the repository: {name: (version, release, build)}"""
+    have = {}
+    for d, _, files in os.walk(f'{repo}/publisher/{PUB}/pkg'):
+        for f in files:
+            name, (version, _, release) = unquote(os.path.basename(d)), unquote(f).split(':')[0].partition('-')
+            order = [int(n) for n in re.findall(r'\d+', version.split(',')[0])], [int(n) for n in release.split('.')], unquote(f)
+            if name not in have or order > have[name][0]:
+                key = re.search(r'name=org.opensun-os.build value=(\S+)', open(os.path.join(d, f)).read())
+                have[name] = order, version, release, key and key.group(1)
+    return {n: v[1:] for n, v in have.items()}
 
-    def __init__(self, name, fmri, tree, work, needs, attrs):
-        self.name, self.fmri, self.tree, self.needs, self.attrs = name, fmri, tree, needs, attrs
+
+class Package:
+    new, may_setuid = True, False
+
+    def __init__(self, name, version, release, key, tree, work, needs, attrs):
+        """KEY names the build: another build of the same version gets a higher release."""
+        self.name, self.version, self.release, self.tree, self.needs, self.attrs = name, version, str(release), tree, needs, attrs
         self.base = os.path.join(work, 'manifests', name.replace('/', '%2F'))
+        self.ours = not name.startswith('pkgsrc/')
+        acts = f"{HERE}/actions/{name.split('/')[-1]}.p5m"
+        self.acts = acts if self.ours and os.path.exists(acts) else None
+        self.key = hashlib.sha256((REPACK + key + (open(acts).read() if self.acts else '')).encode()).hexdigest()[:16]
+        self.attrs.append(('org.opensun-os.build', self.key))
+
+    def number(self, have):
+        version, release, key = have.get(self.name, (None, None, None))
+        if version == self.version and (release == self.release or release.startswith(self.release + '.')):
+            if key == self.key:
+                self.new = False
+                self.release = release
+            else:
+                self.release += '.%d' % (int(release[len(self.release) + 1:] or 0) + 1)
+        self.fmri = f'{self.name}@{self.version}-{self.release}'
 
     def manifest(self):
         extra, change = self.extra_actions()
@@ -82,6 +112,13 @@ class Package:
                 continue                           # ours below says who owns it
             for k, v in change.get(path, {}).items():
                 line = re.sub(rf'\b{k}=\S+', f'{k}={v}', line)
+            mode = re.search(r'\bmode=(\d+)', line)
+            if line.startswith('file') and mode and int(mode.group(1), 8) & 0o6000:
+                if self.ours and not self.may_setuid:
+                    sys.exit(f'{path} in {self.name} runs with extra rights: it needs a review')
+                if not self.ours:                  # nobody has looked at pkgsrc's: take the right away
+                    line = line.replace(mode.group(0), 'mode=0%03o' % (int(mode.group(1), 8) & 0o777))
+                    print(f'{self.name}: {path} is no longer setuid or setgid')
             lines.append(line)
         missing = set(change) - seen
         if missing:
@@ -95,10 +132,8 @@ class Package:
 
     def extra_actions(self):
         """Users, folders and file modes a build cannot carry, from ips/actions/NAME.p5m."""
-        f, extra, change = f"{HERE}/actions/{self.name.split('/')[-1]}.p5m", {}, {}
-        if not self.key or not os.path.exists(f):
-            return extra, change
-        for line in open(f):
+        extra, change = {}, {}
+        for line in open(self.acts) if self.acts else ():
             line = line.strip()
             if not line or line[0] == '#':
                 continue
@@ -115,8 +150,9 @@ class Package:
         have = set(re.findall(r'^depend .*?fmri=(?:pkg:/+)?(?:%s/)?([^@\s]+)' % PUB, open(res).read(), re.M))
         with open(res, 'a') as f:
             for n in sorted(set(self.needs) - have - {self.name}):
-                if n in known:
-                    f.write(f'depend fmri=pkg:/{known[n].split(",")[0]} type=require\n')
+                if n not in known:
+                    sys.exit(f'{self.name} needs {n}, which is not in the repository')
+                f.write(f'depend fmri=pkg:/{known[n]} type=require\n')
 
 
 def same_folders(every):
@@ -190,8 +226,6 @@ def choose(a):
     index = json.load(open(a.builds + '/index.json'))
     todo, out, held = a.names or [p['name'] for p in index], [], {}
     for p in index:
-        if p['name'] not in todo:
-            continue
         info = json.load(open(f"{a.builds}/{p['info']}"))
         info['review'] = info.get('review') or REVIEW.get(p['name'])
         waits = [d for d in info['runtime']['ours'] if d in held]
@@ -199,14 +233,14 @@ def choose(a):
             held[p['name']] = info['review']
         elif waits:
             held[p['name']] = 'needs ' + ' '.join(waits)
-        else:
+        elif p['name'] in todo:
             out.append((p, info))
     for n, why in held.items():
         print(f'held back for review: {n} ({why})')
     missing = set(todo) - {p['name'] for p in index}
     if missing or not out:
         sys.exit(f"not in the builds: {' '.join(missing) or 'anything to publish'}")
-    return out
+    return out, held
 
 
 def main():
@@ -225,7 +259,13 @@ def main():
     release = run('uname', '-r').strip()          # 5.11
 
     ours, pkgs, start, drift = [], [], set(), []
-    for p, info in choose(a):
+    builds, held = choose(a)
+    have = published(a.repo)
+    for n in held:
+        if stem(n) in have:                        # published before it needed a review
+            run('pkgrepo', '-s', a.repo, 'remove', stem(n))
+            del have[stem(n)]
+    for p, info in builds:
         name, meta = p['name'], info['meta']
         tree = f'{a.work}/tree/{name}'
         os.makedirs(tree)
@@ -241,11 +281,11 @@ def main():
             if got and base_name(got[0])[1] != d['version']:
                 drift.append(f"{d['name']} {d['version']} -> {base_name(got[0])[1]}")
         start |= {pkgsrc_of(f) for f in elf_needs(tree)}
-        q = Package(stem(name), f"{stem(name)}@{ips_version(info['version'])},{release}-{meta['pkgrel']}", tree, a.work, needs, [
-            ('org.opensun-os.build', p['key']), ('pkg.summary', meta.get('pkgdesc') or name), ('pkg.human-version', info['version']),
+        q = Package(stem(name), f"{ips_version(info['version'])},{release}", meta['pkgrel'], p['key'], tree, a.work, needs, [
+            ('pkg.summary', meta.get('pkgdesc') or name), ('pkg.human-version', info['version']),
             ('info.upstream-url', meta.get('url')), ('variant.arch', 'i386'),
             ('org.opensun-os.license', ' '.join(lic) if isinstance(lic, list) else lic), ('org.opensun-os.review', info.get('review'))])
-        q.key = p['key']
+        q.may_setuid = info.get('review')          # a person has looked, or this is a test
         ours.append(q)
     if drift:
         print('pkgsrc has changed since the build:', ', '.join(sorted(set(drift))))
@@ -264,19 +304,23 @@ def main():
                 f.write('\n'.join(files) + '\n')
             run('bash', '-c', f'set -o pipefail; gtar cf - -C / --no-recursion -T {a.work}/list | gtar xf - -C {tree}')
         comment = [l for l in run('pkg_info', '-qc', full).splitlines() if l.strip()]
-        lic = re.search(r'^LICENSE=\s*(.*)', run('pkg_info', '-qB', full), re.M)
-        pkgs.append(Package('pkgsrc/' + name, f'pkgsrc/{name}@{ips_version(ver)},{release}-1', tree, a.work, ['pkgsrc/' + base_name(n)[0] for n in needs[full]], [
-            ('pkg.summary', comment[0] if comment else name), ('pkg.human-version', ver), ('variant.arch', 'i386'),
+        about = run('pkg_info', '-qB', full)
+        lic = re.search(r'^LICENSE=[ \t]*(.*)', about, re.M)
+        ver, _, nb = ver.partition('nb')           # pkgsrc's own release number
+        pkgs.append(Package('pkgsrc/' + name, f'{ips_version(ver)},{release}', nb or 0, about, tree, a.work, ['pkgsrc/' + base_name(n)[0] for n in needs[full]], [
+            ('pkg.summary', comment[0] if comment else name), ('pkg.human-version', ver + (nb and 'nb' + nb)), ('variant.arch', 'i386'),
             ('org.opensun-os.license', lic and lic.group(1)), ('org.opensun-os.origin', 'pkgsrc.smartos.org trunk')]))
 
     SYSTEM_DIRS.update(run('pkg', 'contents', '-H', '-t', 'dir', '-o', 'path').split())
     tree = f'{a.work}/tree/desktop-cache'
     shutil.copytree(HERE + '/desktop-cache', tree)
-    cache = Package(CACHE, f'{CACHE}@1.0,{release}-1', tree, a.work, [], [
+    key = ''.join(open(os.path.join(d, f)).read() for d, _, fs in sorted(os.walk(tree)) for f in sorted(fs))
+    cache = Package(CACHE, f'1.0,{release}', 1, key, tree, a.work, [], [
         ('pkg.summary', 'Keeps icon, font, file type and settings lists up to date'), ('variant.arch', 'i386'), ('org.opensun-os.license', 'CDDL-1.0')])
-    cache.key = hashlib.sha256(b''.join(open(os.path.join(d, f), 'rb').read() for d, _, fs in sorted(os.walk(tree)) for f in sorted(fs))).hexdigest()[:16]
     ours.append(cache)
     every = ours + pkgs
+    for p in every:
+        p.number(have)
     with ThreadPoolExecutor(os.cpu_count()) as ex:
         list(ex.map(Package.manifest, every))
     same_folders(every)
@@ -292,16 +336,9 @@ def main():
     unresolved = r.stdout.strip()
     with open(a.work + '/unresolved.txt', 'w') as f:
         f.write(unresolved + '\n')
-    have, known, new, summary = {}, {}, 0, []
-    for f in json.loads(run('pkgrepo', '-s', a.repo, 'list', '-F', 'json') or '[]'):
-        have[f"{f['name']}@{f['version'].rsplit(':', 1)[0]}"] = f['pkg.fmri']
-        known.setdefault(f['name'], f"{f['name']}@{f['version']}")   # newest first
-    known.update({p.name: p.fmri for p in every})
+    known, new, summary = {p.name: re.sub(',[^-]*', '', p.fmri) for p in every}, 0, []
     for p in every:
-        if p.fmri in have:                         # never two different builds of one version
-            old = re.search(r'name=org.opensun-os.build value=(\S+)', run('pkgrepo', '-s', a.repo, 'contents', '-t', 'set', have[p.fmri]))
-            if p.key and old and old.group(1) != p.key:
-                sys.exit(f'{p.fmri} is published already from another build: raise its pkgrel')
+        if not p.new:
             continue
         new += 1
         res = p.base + '.dep.res'

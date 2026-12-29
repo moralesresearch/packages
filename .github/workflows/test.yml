@@ -11,6 +11,10 @@ on:
     paths: ['ips/**', 'web/**', '.github/workflows/test.yml']
   pull_request:
     paths: ['ips/**', 'web/**', '.github/workflows/test.yml']
+  workflow_run:                                    # new packages were built
+    workflows: [Build]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -19,13 +23,14 @@ permissions:
 
 concurrency:
   group: ips-test-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}   # never between two deployments
 
 env:
   SUNPORT: 4c97ed6274109eb9ba5c22601f0d88bd8580ed27bcf3c2a056f9cd1134c4a16a
 
 jobs:
   test:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     outputs:
@@ -33,16 +38,22 @@ jobs:
     steps:
       # Plain git: this repository uses SHA-256, which actions/checkout@v4 cannot fetch.
       - name: Get the sources
-        env:
-          REF: ${{ github.sha }}
         run: |
-          git clone -q "https://github.com/$GITHUB_REPOSITORY" . && git checkout -q "$REF"
+          git clone -q "https://github.com/$GITHUB_REPOSITORY" .
+          git fetch -q origin "$GITHUB_REF" && git checkout -q "$GITHUB_SHA"
+          echo "$GITHUB_RUN_NUMBER" > run-number
           git clone -q https://github.com/moralesresearch/SunPort sunport && git -C sunport checkout -q "$SUNPORT"
+      # What main publishes must come from main. A pull request, which publishes
+      # nothing, may test builds from other branches of this repository.
       - name: Find the newest finished build
         id: build
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
-          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?status=success&per_page=50" --jq '[.workflow_runs[] | select(.name == "Build")][0].id')
+          [ "$GITHUB_EVENT_NAME" = pull_request ] && from= || from='&branch=main'
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?status=success&per_page=100$from" | jq -r --arg from "$from" '
+            [.workflow_runs[] | select(.path == ".github/workflows/build.yml" and .head_repository.full_name == .repository.full_name
+              and ($from == "" or (.head_branch == "main" and .event != "pull_request")))][0].id // empty')
+          [ -n "$id" ] || { echo "::error::No finished build to publish yet"; exit 1; }
           echo "run=$id" | tee -a "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v4
         with:
@@ -56,7 +67,7 @@ jobs:
           usesh: true
           mem: 10240
           # Always succeeds, or the files are not copied back; checked below.
-          run: mkdir -p results; bash ips/ci-test.sh gcalctool2 2>&1 | tee results/test.log; true
+          run: mkdir -p results; bash ips/ci-test.sh gcalctool2 gcalctool 2>&1 | tee results/test.log; true
       - id: check
         run: grep -q '^INSTALL AND UPDATE PASSED' results/test.log && echo installed=yes >> "$GITHUB_OUTPUT"
       - if: always()
@@ -73,7 +84,7 @@ jobs:
           name: ips-test
           path: results/
       - if: always()
-        run: grep '^PROGRAM RUNS' results/test.log
+        run: grep '^PROGRAM RUNS' results/test.log && grep '^WHOLE DESKTOP PASSED' results/test.log
 
   # The same from the real GitHub Pages site: install the first version, then
   # update once the second has been deployed.
@@ -90,7 +101,7 @@ jobs:
         with: { name: ips-test, path: results }
       # Leaves the client time to install version 1 before version 2 goes up.
       - if: env.N == 2
-        run: sleep 480
+        run: sleep 900
       - run: |
           mkdir site && tar xzf "results/site$N.tar.gz" -C site
           python3 web/build.py site https://moralesresearch.github.io/packages/ && du -sh site
@@ -119,4 +130,4 @@ jobs:
         with:
           usesh: true
           mem: 6144
-          run: bash ips/live-test.sh https://moralesresearch.github.io/packages/ desktop/gcalctool2 2>&1 | tee live.log; tail -1 live.log | grep -q 'ALL PASSED'
+          run: bash ips/live-test.sh https://moralesresearch.github.io/packages/ desktop/gcalctool2 test/repository-check ${{ github.run_number }}.1 2>&1 | tee live.log; tail -1 live.log | grep -q 'ALL PASSED'

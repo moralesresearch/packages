@@ -8,16 +8,19 @@
 # also runs at boot, and skips what has not changed.
 P=/opt/opensun L=/opt/local
 export PATH=$P/bin:$L/bin:$L/sbin:/usr/bin:/usr/sbin:/sbin LC_ALL=C.UTF-8
-export XDG_DATA_DIRS=$P/share:$L/share HOME=/var/tmp
+export XDG_DATA_DIRS=$P/share:$L/share
 stamps=/var/opensun/desktop-cache
 mkdir -p "$stamps" || exit 95                  # $SMF_EXIT_ERR_FATAL
+export HOME=$stamps                            # runs as root: never a folder others can write to
+unset XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME
 
-# update NAME FOLDER COMMAND...: run COMMAND if anything in FOLDER is newer than last time
+# update NAME FOLDER COMMAND...: run COMMAND if anything in FOLDER is newer than last time.
+# A folder is newer when a file was added to it, replaced or removed.
 update() {
     local name=$1 dir=$2 t; shift 2
     [ -d "$dir" ] && command -v "$1" >/dev/null || return 0
     t=$stamps/$name
-    [ -e "$t" ] && [ -z "$(find "$dir" \( -newer "$t" -o -cnewer "$t" \) ! -name '*cache*' ! -name '*.compiled' ! -path "$dir" -print | head -1)" ] && return 0
+    [ -e "$t" ] && [ -z "$(find "$dir" -newer "$t" -print | head -1)" ] && return 0
     if "$@"; then touch "$t"; echo "$name: updated"; else echo "$name: failed"; fi
 }
 

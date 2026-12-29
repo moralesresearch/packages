@@ -125,7 +125,7 @@ def index(pkgs, url):
 {rows}</tbody></table>
 <p id="none" class="soft" hidden>No package matches.</p>
 <h2 id="use">Use this repository</h2>
-<p>On an illumos test system, as root:</p>
+<p>On a test machine or virtual machine with OmniOS r151060 or newer, as root:</p>
 <pre class="cmd"><code>pkg set-publisher -g {e(url)} {PUB}
 pkg install desktop/gcalctool2</code><button type="button" data-copy hidden>Copy</button></pre>
 <p class="soft">Use the search above to find packages: <code>pkg search -r</code> does not work with this repository.</p>''', hero)
