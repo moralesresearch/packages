@@ -1,0 +1,15 @@
+#!/sbin/sh
+# SPDX-License-Identifier: CDDL-1.0
+# Copyright 2026 Abdon Morales
+# Start method of svc:/system/dbus.
+
+. /lib/svc/share/smf_include.sh
+
+# /var/run is empty after each start of the system.
+[ -d /var/run/dbus ] || mkdir -m 0755 /var/run/dbus || exit $SMF_EXIT_ERR_FATAL
+rm -f /var/run/dbus/pid
+[ -d /var/lib/dbus ] || mkdir -p -m 0755 /var/lib/dbus
+/opt/local/bin/dbus-uuidgen --ensure=/var/lib/dbus/machine-id
+
+/usr/bin/dbus-daemon --system || exit $SMF_EXIT_ERR_FATAL
+exit $SMF_EXIT_OK

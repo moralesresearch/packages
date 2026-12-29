@@ -14,8 +14,12 @@ sha512sums=('e5aed36ad109cbd2dcb534843f8565829366acc955cadc6e9bbe87ebbb6a8a90721
 
 build() {
     cd "gnome-keyring-$pkgver"
+    # Its module opens the user's keyring at login. illumos's pam_modules.h
+    # needs pam_appl.h first, which configure's test leaves out but the code
+    # does not; PAM_EXTERN is Linux's.
+    export ac_cv_header_security_pam_modules_h=yes CPPFLAGS+=" -DPAM_EXTERN=extern"
     ./configure --prefix=/usr --sysconfdir=/etc --localstatedir=/var \
-        --with-pam-dir=/usr/lib/security --disable-doc --disable-selinux \
+        --with-pam-dir=/usr/lib/security --enable-pam --disable-doc --disable-selinux \
         --without-libcap-ng
     make
 }

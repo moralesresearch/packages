@@ -62,10 +62,10 @@ jobs:
           python3 - <<'P'
           import json, sys
           r = json.load(open('sunport/results/results.json'))
-          bad = [p['name'] for p in r if p['status'] in ('failed', 'blocked')]
+          bad = [p['name'] for p in r if p['status'] in ('failed', 'blocked') or p.get('unresolved')]
           if bad:
-              print('::warning::Not built: ' + ' '.join(bad))
-          sys.exit(len(bad) == len(r))
+              print('::error::Not built, or missing a library: ' + ' '.join(bad))
+          sys.exit(bool(bad))
           P
       - uses: actions/cache/save@v4
         if: always()

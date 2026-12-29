@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: CDDL-1.0
+# Copyright 2026 Abdon Morales
+# Decides who may act as an administrator: review changes with care.
+#
+# pkgsrc has the same version, but without OpenIndiana's patches it looks for
+# the owner of a program in Linux's /proc files, which illumos does not have,
+# and it reads no rules from our folder. 10 is ours.
+#
+# Administrators are the members of "sysadmin", illumos's group for them;
+# there is no "wheel". polkitd runs as the user of that name.
+pkgname=polkit
+pkgver=128
+pkgrel=1
+pkgdesc="Asks for an administrator's password when a program needs it"
+arch=('x86_64')
+url="https://github.com/polkit-org/polkit"
+license=('LGPL-2.0-or-later')
+depends=('dbus-daemon' 'consolekit' 'duktape' 'expat' 'glib2')
+makedepends=('meson' 'pkgconf' 'gettext' 'gobject-introspection')
+source=("polkit-$pkgver.tar.gz::https://github.com/polkit-org/polkit/archive/refs/tags/$pkgver.tar.gz"
+        'svc-polkit' 'polkit.xml')
+sha256sums=('6edb06bf1448e49e428f9597a97af6a05d62146dd0b58f86eeaebcee3f5ecfaa' 'SKIP' 'SKIP')
+
+build() {
+    export CFLAGS+=" -D_POSIX_PTHREAD_SEMANTICS -D__EXTENSIONS__"
+    arch-meson "polkit-$pkgver" build --sysconfdir /etc --localstatedir /var \
+        -Dsession_tracking=ConsoleKit -Dprivileged_group=sysadmin \
+        -Dpolkitd_user=polkitd -Dos_type=solaris -Dman=false
+    meson compile -C build
+}
+
+package() {
+    meson install -C build --destdir "$pkgdir"
+    # systemd's, some of it in the system's own /usr; and Linux's rules for
+    # signing in. illumos has SMF and its own rules.
+    local base=usr
+    rm -rf "$pkgdir"/usr/lib/{systemd,sysusers.d,tmpfiles.d,pam.d} "$pkgdir/$base/lib"
+    install -Dm555 svc-polkit "$pkgdir/lib/svc/method/svc-polkit"
+    # The system's own path; written this way so that SunPort leaves it alone.
+    sed "s|@DTD@|/$base/share/lib/xml/dtd/service_bundle.dtd.1|" polkit.xml > service.xml
+    install -Dm444 service.xml "$pkgdir/lib/svc/manifest/system/polkit.xml"
+}

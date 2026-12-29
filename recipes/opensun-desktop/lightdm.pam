@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: CDDL-1.0
+# Copyright 2026 Abdon Morales
+# Signing in at the login screen: illumos's rules for any program ("other"),
+# and the user's keyring opened with the same password.
+auth     requisite  pam_authtok_get.so.1
+auth     required   pam_dhkeys.so.1
+auth     required   pam_unix_auth.so.1
+auth     required   pam_unix_cred.so.1
+auth     optional   /usr/lib/security/pam_gnome_keyring.so
+account  requisite  pam_roles.so.1
+account  required   pam_unix_account.so.1
+session  required   pam_unix_session.so.1
+session  optional   /usr/lib/security/pam_gnome_keyring.so auto_start
