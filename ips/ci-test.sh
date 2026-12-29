@@ -38,10 +38,14 @@ serve() { (cd $1 && exec "$PY" -m http.server $2 >"$top/$R/http-$2.log" 2>&1) & 
 n=$(cat run-number); live=https://moralesresearch.github.io/packages/
 
 say "what may be published: nothing that waits for review"
-if curl -sf -o /dev/null ${live}versions/0/; then   # add to what the site has now
+# Starting from nothing by mistake would give clients old package numbers again.
+code=$(/usr/bin/curl --retry 5 --retry-all-errors -sS -o /dev/null -w '%{http_code}' ${live}versions/0/)
+echo "the site answers $code"
+if [ "$code" = 200 ]; then                   # add to what it has now
     pkgrepo create $W/pub && pkgrepo -s $W/pub set publisher/prefix=opensun-os &&
         pkgrecv -s $live -d $W/pub -m latest '*' > $W/recv.log 2>&1 || { tail -5 $W/recv.log; die "getting the published packages"; }
     pkgrepo -s $W/pub info
+elif [ "$code" != 404 ] || [ ! -e first-deployment ]; then die "cannot read the published packages"
 fi
 "$PY" ips/proto2ips.py --repo $W/pub --work $W/w1 -- $builds > $R/publish.log 2>&1; rc=$?
 grep -v "^  pkgsrc/" $R/publish.log; [ $rc = 0 ] || die "publishable packages"
@@ -53,10 +57,11 @@ serve $W/site 8001
 pkgrepo create $W/pub2 && pkgrepo -s $W/pub2 set publisher/prefix=opensun-os || die pub2
 pkgrecv -s http://127.0.0.1:8001/ -d $W/pub2 -m latest '*' > $W/recv2.log 2>&1 || { tail -20 $W/recv2.log; die "copying the site"; }
 kill $server; pkgrepo -s $W/pub2 info
-names() { pkgrepo -s $1 list -H -o name 2>/dev/null || pkgrepo -s $1 list -H | awk '{print $2}'; }
-[ "$(names $W/pub | sort -u)" = "$(names $W/pub2 | sort -u)" ] || die "the copy is not complete"
+names() { pkgrepo -s $1 list -H | awk '{print $2}' | sort -u; }
+[ -n "$(names $W/pub)" ] && [ "$(names $W/pub)" = "$(names $W/pub2)" ] || die "the copy is not complete"
 check_version $W/pub2 $n.2
 "$PY" ips/static_site.py $W/pub2 $W/site2 || die export
+mb=$(du -sm $W/site2 | cut -f1); echo "$mb MB"; [ $mb -lt 950 ] || die "too large for GitHub Pages, which takes 1 GB"
 
 say "the whole desktop, for this test only"
 cp -r $W/pub2 $W/repo
@@ -83,6 +88,9 @@ pkg list -af 'pkg://opensun-os/desktop/*'
 say install
 pkg install -v "desktop/$1" test/repository-check 2>&1 | tail -40; [ "${PIPESTATUS[0]}" = 0 ] || die install
 pkg verify -v "desktop/$1" 'pkgsrc/*' > $W/v.log 2>&1; rc=$?; tail -5 $W/v.log; [ $rc = 0 ] || die "installed files"
+echo "everything on the site fits together:"   # a plan only
+pkg install -nv 'desktop/*' 'editor/*' shell/bash-completion 'pkgsrc/*' > $W/plan.log 2>&1; rc=$?
+grep -i 'packages to\|estimated space to' $W/plan.log; [ $rc = 0 ] || { tail -40 $W/plan.log; die "installing everything"; }
 pkg contents -H -t depend -o type,fmri "desktop/$1"
 cache() {   # wait until the service that rebuilds the icon and schema lists is done
     sleep 5                                  # pkg only asks for the restart

@@ -34,7 +34,7 @@ def run(*cmd, ok=(0,), **kw):
 
 def ips_version(v):
     """IPS versions are dotted numbers without leading zeros: 3.2.6.11.g07808097 -> 3.2.6.11. The original is kept in pkg.human-version."""
-    if re.search(r'\d[._-]?((alpha|beta|rc|pre)\d*|[ab]\d+)$', v):
+    if re.search(r'(?i)\d[._~-]?((alpha|beta|rc|pre|dev)[._-]?|[ab](?=\d))\d*(\.\d+)*$', v):
         sys.exit(f'{v}: a test version would count as newer than the final one')
     v = re.sub(r'\.g[0-9a-f]{7,}$', '', v)       # a git hash says nothing about order
     v = re.sub(r'(?<=\d)([a-z])$', lambda m: '.%d' % (ord(m.group(1)) - 96), v)   # 1.1.1w
@@ -52,7 +52,7 @@ def stem(name):
 
 
 def published(repo):
-    """The newest version of each package in the repository: {name: (version, release, build)}"""
+    """The newest version of each package in the repository: {name: (order, version, release, build)}"""
     have = {}
     for d, _, files in os.walk(f'{repo}/publisher/{PUB}/pkg'):
         for f in files:
@@ -61,7 +61,7 @@ def published(repo):
             if name not in have or order > have[name][0]:
                 key = re.search(r'name=org.opensun-os.build value=(\S+)', open(os.path.join(d, f)).read())
                 have[name] = order, version, release, key and key.group(1)
-    return {n: v[1:] for n, v in have.items()}
+    return have
 
 
 class Package:
@@ -78,19 +78,28 @@ class Package:
         self.attrs.append(('org.opensun-os.build', self.key))
 
     def number(self, have):
-        version, release, key = have.get(self.name, (None, None, None))
+        """Choose the release, and write it to the manifests."""
+        before = f'{self.name}@{self.version}-{self.release}', self.attrs[-1][1]
+        order, version, release, key = have.get(self.name, (None, None, None, None))
         if version == self.version and (release == self.release or release.startswith(self.release + '.')):
             if key == self.key:
                 self.new = False
                 self.release = release
             else:
                 self.release += '.%d' % (int(release[len(self.release) + 1:] or 0) + 1)
+        elif order and order[:2] > tuple([int(n) for n in re.findall(r'\d+', v)] for v in (self.version.split(',')[0], self.release)):
+            print(f'{self.name}: {self.version}-{self.release} is older than the published {version}-{release}, which stays')
+            self.new, self.version, self.release = False, version, release
         self.fmri = f'{self.name}@{self.version}-{self.release}'
+        for end in ('.p5m', '.dep'):
+            s = open(self.base + end).read()
+            with open(self.base + end, 'w') as f:
+                f.write(s.replace(f'pkg://{PUB}/{before[0]}', f'pkg://{PUB}/{self.fmri}', 1).replace(before[1], self.key))
 
     def manifest(self):
         extra, change = self.extra_actions()
         seen = set()
-        lines = [f'set name=pkg.fmri value=pkg://{PUB}/{self.fmri}']
+        lines = [f'set name=pkg.fmri value=pkg://{PUB}/{self.name}@{self.version}-{self.release}']
         lines += [f'set name={k} value={esc(str(v))}' for k, v in self.attrs if v]
         for line in run('pkgsend', 'generate', self.tree).splitlines():
             # /opt, /etc and the like belong to the system: name only our own directories.
@@ -152,7 +161,7 @@ class Package:
             for n in sorted(set(self.needs) - have - {self.name}):
                 if n not in known:
                     sys.exit(f'{self.name} needs {n}, which is not in the repository')
-                f.write(f'depend fmri=pkg:/{known[n]} type=require\n')
+                f.write(f'depend fmri=pkg:/{n}@{known[n]} type=require\n')
 
 
 def same_folders(every):
@@ -165,6 +174,9 @@ def same_folders(every):
     if differ:
         print('folders with more than one mode:', differ)
     for p in every if differ else ():
+        got = sorted(f'{path} {differ[path]}' for _, path in rule.findall(open(p.base + '.p5m').read()) if path in differ)
+        if got:                                    # part of what this build is
+            p.key = hashlib.sha256(' '.join([p.key] + got).encode()).hexdigest()[:16]
         for end in ('.p5m', '.dep'):
             lines = open(p.base + end).read().splitlines(1)
             with open(p.base + end, 'w') as f:
@@ -276,6 +288,8 @@ def main():
         needs = [stem(d) for d in info['runtime']['ours']]
         for d in info['runtime']['pkgsrc']:
             got = installed(d['name'])
+            if not got:
+                sys.exit(f"{name} needs {d['name']} from pkgsrc, which is not installed here")
             start |= set(got)
             needs += ['pkgsrc/' + base_name(g)[0] for g in got]
             if got and base_name(got[0])[1] != d['version']:
@@ -319,11 +333,11 @@ def main():
         ('pkg.summary', 'Keeps icon, font, file type and settings lists up to date'), ('variant.arch', 'i386'), ('org.opensun-os.license', 'CDDL-1.0')])
     ours.append(cache)
     every = ours + pkgs
-    for p in every:
-        p.number(have)
     with ThreadPoolExecutor(os.cpu_count()) as ex:
         list(ex.map(Package.manifest, every))
     same_folders(every)
+    for p in every:
+        p.number(have)
     owner, clash = {}, []
     for p in every:
         for path in re.findall(r'^(?:file|link|hardlink) .*?\bpath=(\S+)', open(p.base + '.p5m').read(), re.M):
@@ -336,7 +350,8 @@ def main():
     unresolved = r.stdout.strip()
     with open(a.work + '/unresolved.txt', 'w') as f:
         f.write(unresolved + '\n')
-    known, new, summary = {p.name: re.sub(',[^-]*', '', p.fmri) for p in every}, 0, []
+    known, new, summary = {n: v[1].split(',')[0] + (v[2] and '-' + v[2]) for n, v in have.items()}, 0, []
+    known.update({p.name: p.fmri.split('@')[1].replace(f',{release}', '') for p in every})
     for p in every:
         if not p.new:
             continue

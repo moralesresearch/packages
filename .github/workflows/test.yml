@@ -20,6 +20,7 @@ on:
 permissions:
   contents: read
   actions: read
+  deployments: read
 
 concurrency:
   group: ips-test-${{ github.ref }}
@@ -49,12 +50,22 @@ jobs:
         id: build
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
+          set -o pipefail
           [ "$GITHUB_EVENT_NAME" = pull_request ] && from= || from='&branch=main'
-          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?status=success&per_page=100$from" | jq -r --arg from "$from" '
-            [.workflow_runs[] | select(.path == ".github/workflows/build.yml" and .head_repository.full_name == .repository.full_name
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/build.yml/runs?status=success&per_page=100$from" | jq -r --arg from "$from" '
+            [.workflow_runs[] | select(.head_repository.full_name == .repository.full_name
               and ($from == "" or (.head_branch == "main" and .event != "pull_request")))][0].id // empty')
           [ -n "$id" ] || { echo "::error::No finished build to publish yet"; exit 1; }
           echo "run=$id" | tee -a "$GITHUB_OUTPUT"
+      # The test starts an empty repository only if the site was never published.
+      - name: Was the site published before?
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          for d in $(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=github-pages&per_page=100" --jq '.[].id'); do
+            gh api "repos/$GITHUB_REPOSITORY/deployments/$d/statuses" --jq '.[].state' > states
+            grep -q '^success' states && { echo yes; exit 0; }
+          done
+          touch first-deployment; echo no
       - uses: actions/download-artifact@v4
         with:
           name: packages
