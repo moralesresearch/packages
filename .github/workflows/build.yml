@@ -1,0 +1,85 @@
+# SPDX-License-Identifier: CDDL-1.0
+# Copyright 2026 Abdon Morales
+#
+# Builds the packages in build-list.txt on illumos with SunPort. Only packages
+# that changed, and those that depend on them, are built again.
+name: Build
+
+on:
+  push:
+    branches: [main]
+    paths: ['recipes/**', 'build-list.txt', '.github/workflows/build.yml']
+  pull_request:
+    paths: ['recipes/**', 'build-list.txt', '.github/workflows/build.yml']
+  workflow_dispatch:
+    inputs:
+      clean:
+        description: Rebuild everything, ignoring earlier builds
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SUNPORT: 4c97ed6274109eb9ba5c22601f0d88bd8580ed27bcf3c2a056f9cd1134c4a16a   # moralesresearch/SunPort
+  RECIPES: 04eec26ec84a2e90c2c6a0d4c5391a2a2c9304be   # abdonmorales/voltos
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      # Plain git: actions/checkout@v4 cannot fetch SHA-256 repositories.
+      - name: Get the sources
+        run: |
+          git clone -q "https://github.com/$GITHUB_REPOSITORY" .
+          git fetch -q origin "$GITHUB_REF" && git checkout -q "$GITHUB_SHA"
+          git clone -q https://github.com/moralesresearch/SunPort sunport && git -C sunport checkout -q "$SUNPORT"
+          git clone -q https://github.com/abdonmorales/voltos && git -C voltos checkout -q "$RECIPES"
+      - uses: actions/cache/restore@v4
+        if: ${{ !inputs.clean }}
+        with:
+          path: sunport/cache
+          key: sunport-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: sunport-
+      # Third-party action (boots OmniOS in QEMU): pinned to a commit.
+      - uses: vmactions/omnios-vm@aeee92416495d9685b2997d954f6b063ae5b832d
+        with:
+          usesh: true
+          mem: 12288
+          run: |
+            SUNPORT_CACHE=1 SUNPORT_OURS=../recipes bash sunport/run-ci.sh $(cat build-list.txt)
+      # A failed package does not stop the others, but it must be seen.
+      - name: Report
+        if: always()
+        run: |
+          cat sunport/results/report.md >> "$GITHUB_STEP_SUMMARY"
+          python3 - <<'P'
+          import json, sys
+          r = json.load(open('sunport/results/results.json'))
+          bad = [p['name'] for p in r if p['status'] in ('failed', 'blocked')]
+          if bad:
+              print('::warning::Not built: ' + ' '.join(bad))
+          sys.exit(len(bad) == len(r))
+          P
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: sunport/cache
+          key: sunport-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sunport-results
+          path: sunport/results/
+      # What the publish step takes: files and metadata of every built package.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: packages
+          path: sunport/cache/
