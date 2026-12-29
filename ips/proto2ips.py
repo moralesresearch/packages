@@ -57,7 +57,7 @@ def published(repo):
     for d, _, files in os.walk(f'{repo}/publisher/{PUB}/pkg'):
         for f in files:
             name, (version, _, release) = unquote(os.path.basename(d)), unquote(f).split(':')[0].partition('-')
-            order = [int(n) for n in re.findall(r'\d+', version.split(',')[0])], [int(n) for n in release.split('.')], unquote(f)
+            order = [int(n) for n in re.findall(r'\d+', version.split(',')[0])], [int(n) for n in re.findall(r'\\d+', release)], unquote(f)
             if name not in have or order > have[name][0]:
                 key = re.search(r'name=org.opensun-os.build value=(\S+)', open(os.path.join(d, f)).read())
                 have[name] = order, version, release, key and key.group(1)
