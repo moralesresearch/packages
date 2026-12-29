@@ -23,7 +23,8 @@ extra="modular-xorg-server dejavu-ttf gnome-icon-theme fontconfig"
 builds=sunport/cache
 "$PY" ips/proto2ips.py --repo $W/repo --work $W/w1 --extra $extra -- $builds "$@" || die publish
 cp $W/w1/unresolved.txt $R/; mkdir -p $R/manifests; cp $W/w1/manifests/desktop*.res $R/manifests/
-pkgrepo verify -s $W/repo || die "repository check"
+pkgrepo verify -s $W/repo --disable dependency ||   # the base system is elsewhere
+    die "repository check"
 
 say "second version: the same build with a higher package release"
 mkdir -p $W/builds2; cp $builds/*.tgz $builds/*.json $W/builds2/
