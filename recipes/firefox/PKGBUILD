@@ -72,7 +72,8 @@ ac_add_options --with-clang-path=/opt/local/bin/clang
 ac_add_options --with-libclang-path=/opt/local/lib
 ac_add_options --without-wasm-sandboxed-libraries
 END
-    ./mach build
+    # The largest files can run out of memory when four compile at once.
+    ./mach build || ./mach build -j2
 }
 
 package() {
