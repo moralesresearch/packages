@@ -53,7 +53,7 @@ def read(site):
             elif kind in ('link', 'hardlink'):
                 p['links'] += 1
             elif kind == 'depend' and a['type'][0] in ('require', 'require-any'):
-                p['deps'].append(sorted({re.sub(r'^pkg:/+', '', f).split('@')[0] for f in a['fmri']}))
+                p['deps'].append(sorted({re.sub(rf'^(pkg:/+)?({PUB}/)?', '', f).split('@')[0] for f in a['fmri']}))
         p['section'] = name.split('/')[0]
         pkgs[name] = p
     for p in pkgs.values():

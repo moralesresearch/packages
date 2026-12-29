@@ -197,6 +197,7 @@ def main():
         tree = f'{a.work}/tree/pkgsrc-{name}'
         os.makedirs(tree)
         files = [f[1:] for f in run('pkg_info', '-qL', full).splitlines() if f.startswith('/') and os.path.lexists(f)]
+        files = [f for f in files if not f.endswith('.a')]   # a third of the size, and only for static linking
         extra = [f for f in made_by_scripts(full) if f not in files]
         conf += len(extra); files += extra
         if files:                                  # none in a meta package
@@ -224,9 +225,11 @@ def main():
     unresolved = r.stdout.strip()
     with open(a.work + '/unresolved.txt', 'w') as f:
         f.write(unresolved + '\n')
-    have, known, new, summary = {}, {p.name: p.fmri for p in every}, 0, []
+    have, known, new, summary = {}, {}, 0, []
     for f in json.loads(run('pkgrepo', '-s', a.repo, 'list', '-F', 'json') or '[]'):
         have[f"{f['name']}@{f['version'].rsplit(':', 1)[0]}"] = f['pkg.fmri']
+        known.setdefault(f['name'], f"{f['name']}@{f['version']}")   # newest first
+    known.update({p.name: p.fmri for p in every})
     for p in every:
         if p.fmri in have:                         # never two different builds of one version
             old = re.search(r'name=org.opensun-os.build value=(\S+)', run('pkgrepo', '-s', a.repo, 'contents', '-t', 'set', have[p.fmri]))
