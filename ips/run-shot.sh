@@ -9,8 +9,9 @@ Xvfb :97 -screen 0 640x480x24 -fbdir /var/tmp/fb >/var/tmp/xvfb.log 2>&1 & x=$!
 sleep 4; kill -0 $x || { cat /var/tmp/xvfb.log; ls -ld $L/share/X11/xkb/compiled
     echo 'xkb_keymap { xkb_keycodes { include "evdev+aliases(qwerty)" }; xkb_types { include "complete" }; xkb_compat { include "complete" }; xkb_symbols { include "pc+us+inet(evdev)" }; };' |
         xkbcomp -w 1 "-R$L/share/X11/xkb" - /var/tmp/t.xkm; echo "xkbcomp: $?"; exit 1; }
+command -v dbus-launch >/dev/null && eval "$(dbus-launch --sh-syntax)"
 "$@" >/var/tmp/prog.log 2>&1 & p=$!
 sleep 10; kill -0 $p; rc=$?
 [ $rc = 0 ] && echo "$1 runs" || echo "$1 exited"; tail -5 /var/tmp/prog.log
-cp /var/tmp/fb/Xvfb_screen0 "$out"; kill $p $x 2>/dev/null
+cp /var/tmp/fb/Xvfb_screen0 "$out"; kill $p $DBUS_SESSION_BUS_PID $x 2>/dev/null
 exit $rc

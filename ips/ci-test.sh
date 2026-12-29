@@ -67,11 +67,12 @@ pkg install -v "desktop/$1" 2>&1 | tail -40; [ "${PIPESTATUS[0]}" = 0 ] || die i
 pkg verify -v "desktop/$1" 'pkgsrc/*' | tail -5
 pkg contents -H -t depend -o type,fmri "desktop/$1"
 cache() {   # wait until the service that rebuilds the icon and schema lists is done
+    sleep 5                                  # pkg only asks for the restart
     for i in $(seq 60); do [ "$(svcs -Ho state,nstate desktop-cache | tr -d ' ')" = online- ] && break; sleep 5; done
     svcs desktop-cache; tail -30 "$(svcs -L desktop-cache)"
 }
 say run
-pkg install --sync-actuators pkgsrc/modular-xorg-server pkgsrc/dejavu-ttf pkgsrc/gnome-icon-theme 2>&1 | tail -4
+pkg install pkgsrc/modular-xorg-server pkgsrc/dejavu-ttf pkgsrc/gnome-icon-theme 2>&1 | tail -4
 cache
 bash ips/run-shot.sh $R/installed.xwd gcalctool; ran=$?
 
@@ -82,7 +83,8 @@ pkg update "desktop/$1" 2>&1 | tail -5; [ "${PIPESTATUS[0]}" = 0 ] || die update
 pkg list -v "desktop/$1" | tee /dev/stderr | grep -q -- '-2:' || die "still the old version"
 
 say "the whole desktop"
-pkg install --sync-actuators 'desktop/*' 2>&1 | grep -v '^Download: *[0-9]' | tail -40; [ "${PIPESTATUS[0]}" = 0 ] && echo "ALL INSTALLED"
+# OmniOS has its own message bus at the same paths; OpenSun OS will only have ours.
+pkg install --reject system/library/dbus 'desktop/*' 'editor/*' 'shell/bash-completion' 2>&1 | grep -v '^Download: *[0-9]' | tail -40; [ "${PIPESTATUS[0]}" = 0 ] && echo "ALL INSTALLED"
 pkg list 'desktop/*' | tail -60
 cache
 echo "libraries that programs do not find:"

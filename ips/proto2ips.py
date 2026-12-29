@@ -19,6 +19,9 @@ SYSTEM_DIRS = {'opt', 'etc', 'usr', 'var', 'lib', 'opt/local'}   # and all that 
 CACHE = 'desktop/desktop-cache'                    # our service that rebuilds icon, font and schema lists
 CACHED = re.compile(r'opt/(opensun|local)/(share/(glib-2\.0/schemas|mime/packages|applications|icons|fonts|gconf/schemas)|lib/(gio/modules|gdk-pixbuf-2\.0|gtk-2\.0))/')
 
+# Wait for a person's review whatever SunPort says: they run as root or act for it.
+REVIEW = {'dbus-daemon': 'setuid helper', 'polkit': 'setuid helpers', 'cups-pk-helper': 'changes printers as root'}
+
 
 def run(*cmd, ok=(0,), **kw):
     r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors='replace', **kw)
@@ -190,6 +193,7 @@ def choose(a):
         if p['name'] not in todo:
             continue
         info = json.load(open(f"{a.builds}/{p['info']}"))
+        info['review'] = info.get('review') or REVIEW.get(p['name'])
         waits = [d for d in info['runtime']['ours'] if d in held]
         if info.get('review') and not a.unreviewed and p['name'] not in a.reviewed:
             held[p['name']] = info['review']
