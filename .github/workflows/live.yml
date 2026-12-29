@@ -5,24 +5,12 @@
 name: Live site
 
 on:
-  push:
-    branches: ['claude/**']
-    paths: ['ips/live-test.sh', 'ips/limits.py', '.github/workflows/live.yml']
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  limits:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - run: |
-          git clone -q "https://github.com/$GITHUB_REPOSITORY" .
-          git fetch -q origin "$GITHUB_REF" && git checkout -q "$GITHUB_SHA"
-      - run: python3 -u ips/limits.py https://moralesresearch.github.io/packages/
-
   install:
     runs-on: ubuntu-24.04
     timeout-minutes: 90

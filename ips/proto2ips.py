@@ -18,10 +18,11 @@ LOCAL = '/opt/local/'
 REPACK = '2'                                       # raise it to publish pkgsrc's packages again, changed by this program
 # What a library's users don't need: manuals, files for compiling and linking, Python's own tests, rare
 # terminals. Two thirds of all files, and each file is a request to the server when a package is installed.
-UNUSED = re.compile(r'''.*\.a$ | (?!.*(licen|copying|copyright|notice|pyconfig\.h$))(
-    (share/)?(man|info|doc|gtk-doc)/ | share/(gir-1\.0|vala|aclocal|cmake[^/]*)/ | include/ | (lib|share)/(pkgconfig|cmake)/ |
-    lib/python[\d.]+/(.*/)?(tests?|idle_test|idlelib|turtledemo)/ | .*\.opt-[12]\.pyc$ | lib/perl5/.*\.pod$ |
-    share/(lib/)?terminfo/.*/(?!(xterm|vt[1-5]|linux|screen|tmux|rxvt|ansi|dumb|sun|gnome|vte|konsole|putty|alacritty|kitty|foot|st-|nsterm)[^/]*$))''', re.X | re.I)
+UNUSED = re.compile(r'''.*\.a$ | (?!.*(licen|copying|copyright|authors|notice|pyconfig\.h$|perlgpl|perlartistic|perldiag))(
+    (share/)?(info|doc|gtk-doc)/ | share/(gir-1\.0|vala|aclocal|cmake[^/]*)/ | include/ | (lib|share)/(pkgconfig|cmake)/ |
+    lib/python[\d.]+/(.*/)?(tests?|idle_test|idlelib|turtledemo)/ | bin/idle | .*\.opt-[12]\.pyc$ | lib/perl5/.*\.pod$ |
+    share/(lib/)?terminfo/.*/(?!(xterm|vt[1-5]|linux|screen|tmux|rxvt|ansi|dumb|sun|gnome|vte|konsole|putty|alacritty|kitty|foot|st-|nsterm|
+        dtterm|cygwin|iterm|eterm|cons25)[^/]*$)) | (share/|lib/perl5/)?man/(?!.*(perlgpl|perlartistic|copyright|licen[cs]e))''', re.X | re.I)
 HERE = os.path.dirname(os.path.abspath(__file__))
 SYSTEM_DIRS = {'opt', 'etc', 'usr', 'var', 'lib', 'opt/local'}   # and all that the base system has, see main()
 CACHE = 'desktop/desktop-cache'                    # our service that rebuilds icon, font and schema lists

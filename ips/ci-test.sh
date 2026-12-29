@@ -39,13 +39,21 @@ n=$(cat run-number)
 
 say "what may be published: nothing that waits for review"
 # Starting from nothing by mistake would give clients old package numbers again.
-if [ -e published/site2.tar.gz ]; then       # add to what the site has now
-    mkdir $W/now && gtar xzf published/site2.tar.gz -C $W/now || die "unpacking the published packages"
-    serve $W/now 8001
-    pkgrepo create $W/pub && pkgrepo -s $W/pub set publisher/prefix=opensun-os &&
-        pkgrecv -s http://127.0.0.1:8001/ -d $W/pub -m latest '*' > $W/recv.log 2>&1 || { tail -5 $W/recv.log; die "getting the published packages"; }
-    kill $server; rm -r $W/now published; pkgrepo -s $W/pub info
-elif [ ! -e first-deployment ]; then die "the published packages are missing"
+if [ ! -e first-deployment ]; then           # add to what the site has now
+    from=https://moralesresearch.github.io/packages/ server=
+    if [ -e published/site2.tar.gz ]; then
+        mkdir $W/now && gtar xzf published/site2.tar.gz -C $W/now || die "unpacking the published packages"
+        serve $W/now 8001; from=http://127.0.0.1:8001/
+    fi
+    echo "published packages from $from"
+    pkgrepo create $W/pub && pkgrepo -s $W/pub set publisher/prefix=opensun-os || die pub
+    # GitHub Pages stops a client for five minutes after about 3000 files.
+    for i in $(seq 40); do
+        pkgrecv -s $from -d $W/pub -c $W/recv-cache -m latest '*' > $W/recv.log 2>&1 && break
+        tail -3 $W/recv.log; [ $i = 40 ] || [ "$server" ] && die "getting the published packages"
+        sleep 310
+    done
+    [ "$server" ] && kill $server; rm -rf $W/now $W/recv-cache published; pkgrepo -s $W/pub info
 fi
 "$PY" ips/proto2ips.py --repo $W/pub --work $W/w1 -- $builds > $R/publish.log 2>&1; rc=$?
 grep -v "^  pkgsrc/" $R/publish.log; [ $rc = 0 ] || die "publishable packages"

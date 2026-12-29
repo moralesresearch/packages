@@ -68,10 +68,13 @@ jobs:
           for d in $ids; do
             gh api "repos/$GITHUB_REPOSITORY/deployments/$d/statuses" --jq '.[] | select(.state == "success") | .log_url' > urls
             run=$(sed -nE '1s#.*/actions/runs/([0-9]+).*#\1#p' urls)
-            [ -n "$run" ] && { echo "run=$run" | tee -a "$GITHUB_OUTPUT"; exit 0; }
+            [ -s urls ] || continue
+            [ -n "$run" ] || { echo "::error::Cannot tell which run made deployment $d"; exit 1; }
+            echo "run=$run" | tee -a "$GITHUB_OUTPUT"; exit 0
           done
           touch first-deployment; echo no
       - if: steps.site.outputs.run
+        continue-on-error: true              # GitHub keeps it 90 days; then the test asks the site itself
         uses: actions/download-artifact@v4
         with:
           name: ips-test
