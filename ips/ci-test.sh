@@ -58,7 +58,7 @@ ls /usr/lib/pkg.depotd && { /usr/lib/pkg.depotd -d $W/repo -p 8001 --readonly >$
 
 say "clean system"
 export PATH=/usr/bin:/usr/sbin:/sbin; hash -r
-mv /opt/local /opt/local.build && mv /opt/opensun /opt/opensun.build || die "clean up"
+mv /opt/local /opt/local.build || die "clean up"
 (cd $W/www && exec "$PY" -m http.server 8000 >"$top/$R/http.log" 2>&1) & sleep 3
 pkg set-publisher -O http://127.0.0.1:8000/ opensun-os || die set-publisher
 pkg list -af 'pkg://opensun-os/desktop/*'
@@ -79,6 +79,9 @@ pkg list -v "desktop/$1" | tee /dev/stderr | grep -q -- '-2:' || die "still the 
 say "the whole desktop"
 pkg install 'desktop/*' 2>&1 | grep -v '^Download: *[0-9]' | tail -40; [ "${PIPESTATUS[0]}" = 0 ] && echo "ALL INSTALLED"
 pkg list 'desktop/*' | tail -60
+echo "libraries that programs do not find:"
+find /opt/opensun -type f \( -perm -u+x -o -name '*.so*' \) | while read -r f; do
+    ldd "$f" 2>/dev/null | grep 'not found' | awk -v f="$f" '{print "  " f ": " $1}'; done | sort | uniq | head -60
 bash ips/run-shot.sh $R/nautilus.xwd nautilus --no-desktop
 say "requests the client made"
 sed -E 's/.*"(GET|POST|HEAD) ([^ ]*) .*" ([0-9]+).*/\1 \2 \3/; s#/(file/1)/[0-9a-f]+#/\1/HASH#; s#/manifest/0/.* #/manifest/0/NAME #' $R/http.log | sort | uniq -c | sort -rn | head -20
