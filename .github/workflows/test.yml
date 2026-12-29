@@ -21,7 +21,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  SUNPORT: 44c809b0966fcbff5e99bfa4e8d1f383382887a43b7651db9f7d95727a02cac0
+  SUNPORT: 4c97ed6274109eb9ba5c22601f0d88bd8580ed27bcf3c2a056f9cd1134c4a16a
 
 jobs:
   test:
