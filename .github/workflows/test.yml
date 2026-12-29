@@ -1,0 +1,105 @@
+# SPDX-License-Identifier: CDDL-1.0
+# Copyright 2026 Abdon Morales
+#
+# Builds a few packages on illumos, publishes them to a throwaway IPS
+# repository and installs them from it (see ips/ci-test.sh).
+name: IPS test
+
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['ips/**', 'web/**', '.github/workflows/test.yml']
+  pull_request:
+    paths: ['ips/**', 'web/**', '.github/workflows/test.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ips-test-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SUNPORT: 44c809b0966fcbff5e99bfa4e8d1f383382887a43b7651db9f7d95727a02cac0
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      # Plain git: this repository uses SHA-256, which actions/checkout@v4 cannot fetch.
+      - name: Get the sources
+        env:
+          REF: ${{ github.sha }}
+        run: |
+          git clone -q "https://github.com/$GITHUB_REPOSITORY" . && git checkout -q "$REF"
+          git clone -q https://github.com/moralesresearch/SunPort sunport && git -C sunport checkout -q "$SUNPORT"
+          git clone -q --depth 1 https://github.com/abdonmorales/voltos voltos
+      - uses: actions/cache@v4
+        with:
+          path: sunport/cache
+          key: ips-sunport-${{ github.run_id }}
+          restore-keys: ips-sunport-
+      # Third-party action (boots OmniOS in QEMU): pinned to a commit.
+      - uses: vmactions/omnios-vm@aeee92416495d9685b2997d954f6b063ae5b832d
+        with:
+          usesh: true
+          mem: 8192
+          run: bash ips/ci-test.sh gcalctool2 gtk2 2>&1 | tee results.log; tail -1 results.log | grep -q 'ALL PASSED'
+      - if: always()
+        run: |
+          cd results && [ -f installed.xwd ] && python3 ../ips/xwd2png.py installed.xwd installed.png && rm installed.xwd
+          python3 -c "print()"; ls -la; tail -3 http.log; head -c 1500 depotd-index.shtml.txt
+          [ -f installed.png ] && { echo SHOT-BEGIN; base64 -w 200 installed.png; echo SHOT-END; }
+          mkdir -p t && tar xzf site2.tar.gz -C t && { echo SITE-BEGIN; (cd t && tar cJf - catalog manifest versions publisher status) | base64 -w 200; echo SITE-END; du -sh t; find t -type f -size +10M -exec ls -l {} +; rm -r t; }
+          true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ips-test
+          path: results/
+
+  # The same from the real GitHub Pages site: install the first version, then
+  # update once the second has been deployed. Only on the default branch.
+  pages1:
+    needs: test
+    if: github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-24.04
+    permissions: { contents: read, pages: write, id-token: write }
+    environment: github-pages
+    env: { N: 1 }
+    steps: &deploy
+      - run: git clone -q "https://github.com/$GITHUB_REPOSITORY" . && git checkout -q "$GITHUB_SHA"
+      - uses: actions/download-artifact@v4
+        with: { name: ips-test, path: results }
+      # Leaves the client time to install version 1 before version 2 goes up.
+      - if: env.N == 2
+        run: sleep 480
+      - run: |
+          mkdir site && tar xzf "results/site$N.tar.gz" -C site
+          python3 web/build.py site https://moralesresearch.github.io/packages/ && du -sh site
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: site, name: 'pages-${{ env.N }}' }
+      - uses: actions/deploy-pages@v4
+        with: { artifact_name: 'pages-${{ env.N }}' }
+
+  pages2:
+    needs: pages1
+    runs-on: ubuntu-24.04
+    permissions: { contents: read, pages: write, id-token: write }
+    environment: github-pages
+    env: { N: 2 }
+    steps: *deploy
+
+  live:
+    needs: pages1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - run: git clone -q "https://github.com/$GITHUB_REPOSITORY" . && git checkout -q "$GITHUB_SHA"
+      - uses: vmactions/omnios-vm@aeee92416495d9685b2997d954f6b063ae5b832d
+        with:
+          usesh: true
+          mem: 6144
+          run: bash ips/live-test.sh https://moralesresearch.github.io/packages/ desktop/gcalctool2 2>&1 | tee live.log; tail -1 live.log | grep -q 'ALL PASSED'
