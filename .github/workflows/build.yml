@@ -26,7 +26,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  SUNPORT: 4c97ed6274109eb9ba5c22601f0d88bd8580ed27bcf3c2a056f9cd1134c4a16a   # moralesresearch/SunPort
+  SUNPORT: d8dc2b448a3480b3d8f59be56d54814c3f39bed92918b12aa77cacd4f2267fee   # moralesresearch/SunPort
   RECIPES: 04eec26ec84a2e90c2c6a0d4c5391a2a2c9304be   # abdonmorales/voltos
 
 jobs:
