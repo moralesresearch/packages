@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: CDDL-1.0
+# Copyright 2026 Abdon Morales
+pkgname=bash-completion
+pkgver=2.18.0
+pkgrel=1
+pkgdesc="Completion of command arguments with the Tab key"
+arch=('x86_64')
+url="https://github.com/scop/bash-completion"
+license=('GPL-2.0-or-later')
+depends=('bash')
+makedepends=()
+source=("https://github.com/scop/bash-completion/releases/download/$pkgver/bash-completion-$pkgver.tar.xz")
+sha512sums=('82060ef5664d99ee0c35de132a2a75df31e253276f0fc7040b2c2293f9942873afaeede9428b1990007e4a6fa6452c7942d34f3884e7cedebfa9b0d24e719ebe')
+
+build() {
+    cd "bash-completion-$pkgver"
+    ./configure --prefix=/usr --sysconfdir=/etc --localstatedir=/var
+    make
+}
+
+package() {
+    make -C "bash-completion-$pkgver" DESTDIR="$pkgdir" install
+}

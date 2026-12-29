@@ -6,3 +6,8 @@ pico
 voltos-branding
 voltos-chime
 voltos-gnome2
+xdg-user-dirs-gtk
+bash-completion
+polkit-gnome
+gnome-keyring
+gvfs

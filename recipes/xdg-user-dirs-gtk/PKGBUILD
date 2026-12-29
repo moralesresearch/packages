@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: CDDL-1.0
+# Copyright 2026 Abdon Morales
+pkgname=xdg-user-dirs-gtk
+pkgver=0.14
+pkgrel=1
+pkgdesc="Keeps the Documents, Downloads and other user folders in the file dialogs"
+arch=('x86_64')
+url="https://gitlab.gnome.org/GNOME/xdg-user-dirs-gtk"
+license=('GPL-2.0-or-later')
+depends=('gtk3' 'xdg-user-dirs')
+makedepends=('meson' 'pkgconf' 'gettext')
+source=("https://download.gnome.org/sources/xdg-user-dirs-gtk/$pkgver/xdg-user-dirs-gtk-$pkgver.tar.xz")
+sha256sums=('537fbe142b24736ed7894e4a01f69fd758cb6c7a677a382879529d217f4a2873')
+
+build() {
+    arch-meson "xdg-user-dirs-gtk-$pkgver" build
+    meson compile -C build
+}
+
+package() {
+    meson install -C build --destdir "$pkgdir"
+}
