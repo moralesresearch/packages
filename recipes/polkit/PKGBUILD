@@ -16,7 +16,7 @@ arch=('x86_64')
 url="https://github.com/polkit-org/polkit"
 license=('LGPL-2.0-or-later')
 depends=('dbus-daemon' 'consolekit' 'duktape' 'expat' 'glib2')
-makedepends=('meson' 'pkgconf' 'gettext' 'gobject-introspection')
+makedepends=('glib2-devel' 'meson' 'pkgconf' 'gettext' 'gobject-introspection')
 source=("polkit-$pkgver.tar.gz::https://github.com/polkit-org/polkit/archive/refs/tags/$pkgver.tar.gz"
         'svc-polkit' 'polkit.xml')
 sha256sums=('6edb06bf1448e49e428f9597a97af6a05d62146dd0b58f86eeaebcee3f5ecfaa' 'SKIP' 'SKIP')
