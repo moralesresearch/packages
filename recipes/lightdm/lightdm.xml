@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE service_bundle SYSTEM "@DTD@">
+<!-- SPDX-License-Identifier: CDDL-1.0
+     Copyright 2026 Abdon Morales
+     The login screen. Off until the installer or an administrator enables it. -->
+<service_bundle type='manifest' name='lightdm'>
+<service name='application/graphical-login/lightdm' type='service' version='1'>
+  <create_default_instance enabled='false'/>
+  <single_instance/>
+  <dependency name='filesystem' grouping='require_all' restart_on='none' type='service'>
+    <service_fmri value='svc:/system/filesystem/local'/>
+  </dependency>
+  <dependency name='multi-user' grouping='require_all' restart_on='none' type='service'>
+    <service_fmri value='svc:/milestone/multi-user'/>
+  </dependency>
+  <dependency name='utmp' grouping='require_all' restart_on='none' type='service'>
+    <service_fmri value='svc:/system/utmp'/>
+  </dependency>
+  <!-- LightDM ends every session, its own login screen too, without a bus. -->
+  <dependency name='dbus' grouping='require_all' restart_on='none' type='service'>
+    <service_fmri value='svc:/system/dbus'/>
+  </dependency>
+  <exec_method type='method' name='start' exec='/lib/svc/method/svc-lightdm' timeout_seconds='60'/>
+  <exec_method type='method' name='stop' exec=':kill' timeout_seconds='90'/>
+  <template>
+    <common_name><loctext xml:lang='C'>login screen (LightDM)</loctext></common_name>
+  </template>
+</service>
+</service_bundle>

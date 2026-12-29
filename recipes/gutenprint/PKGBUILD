@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: CDDL-1.0
+# Copyright 2026 Abdon Morales
+pkgname=gutenprint
+pkgver=5.3.5
+pkgrel=1
+pkgdesc="Drivers for Canon, Epson, Lexmark and many photo printers"
+arch=('x86_64')
+url="https://gimp-print.sourceforge.io/"
+license=('GPL-2.0-or-later')
+depends=('cups' 'libusb1')
+makedepends=('pkgconf' 'perl' 'flex')
+source=("https://downloads.sourceforge.net/project/gimp-print/gutenprint-5.3/$pkgver/gutenprint-$pkgver.tar.xz")
+sha256sums=('f5a9f47de28530b1ae2069cfbc647a9a641baeeabe809bb0ef2b3ec5b9668d70')
+
+build() {
+    cd "$pkgname-$pkgver"
+    # pkgsrc's libusb asks for libcmdutils, which illumos has without the link
+    # that the linker looks for.
+    local d base=usr
+    mkdir -p ../lib
+    for d in /lib/64 "/$base/lib/64"; do
+        [ -e "$d/libcmdutils.so.1" ] && ln -sf "$d/libcmdutils.so.1" ../lib/libcmdutils.so
+    done
+    export LDFLAGS+=" -L$PWD/../lib"
+    ./configure --prefix=/usr --sysconfdir=/etc --localstatedir=/var --disable-static \
+        --enable-cups-1_2-enhancements --enable-simplified-cups-ppds --disable-static-genppd \
+        --enable-escputil --without-readline --without-gimp2 --without-doc
+    make
+}
+
+package() {
+    make -C "$pkgname-$pkgver" DESTDIR="$pkgdir" install
+}

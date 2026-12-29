@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: CDDL-1.0
+# Copyright 2026 Abdon Morales
+pkgname=cups-filters
+pkgver=2.0.1
+pkgrel=1
+pkgdesc="Print filters and extra printer connections for CUPS"
+arch=('x86_64')
+url="https://github.com/OpenPrinting/cups-filters"
+license=('Apache-2.0')
+depends=('cups' 'libcupsfilters' 'libppd' 'ghostscript' 'poppler-utils')
+makedepends=('pkgconf')
+source=("https://github.com/OpenPrinting/cups-filters/releases/download/$pkgver/cups-filters-$pkgver.tar.xz")
+sha256sums=('39e71de3ce06762b342749f1dc7cba6817738f7bf4d322c1bb9ab10b8569ab80')
+
+build() {
+    cd "$pkgname-$pkgver"
+    export CPPFLAGS+=" -D_POSIX_PTHREAD_SEMANTICS -D__EXTENSIONS__"
+    ./configure --prefix=/usr --sysconfdir=/etc --localstatedir=/var --disable-static \
+        --disable-mutool --with-gs-path=/opt/local/bin/gs --with-shell=/bin/bash
+    make
+}
+
+package() {
+    make -C "$pkgname-$pkgver" DESTDIR="$pkgdir" install
+}

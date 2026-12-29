@@ -1,0 +1,8 @@
+#!/sbin/sh
+# SPDX-License-Identifier: CDDL-1.0
+# Copyright 2026 Abdon Morales
+# Start method of svc:/system/polkit. It changes to the polkitd user itself.
+
+. /lib/svc/share/smf_include.sh
+/usr/lib/polkit-1/polkitd --no-debug &
+exit $SMF_EXIT_OK

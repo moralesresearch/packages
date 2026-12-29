@@ -1,0 +1,82 @@
+# SPDX-License-Identifier: CDDL-1.0
+# Copyright 2026 Abdon Morales
+# Firefox, with OpenIndiana's patches for illumos (under Firefox's license).
+# Left out: 05, which names one Python, and 08, OpenIndiana's start page.
+#
+# Built without Mozilla's name and logo: those need Mozilla's permission
+# for a changed Firefox. The program calls itself "Nightly" instead.
+pkgname=firefox
+pkgver=162.0.2
+pkgrel=1
+pkgdesc="Web browser"
+arch=('x86_64')
+url="https://www.mozilla.org/firefox/"
+license=('MPL-2.0')
+depends=('gtk3' 'dbus-glib' 'libxt' 'mime-types' 'nss' 'nspr' 'ffmpeg7' 'pixman' 'pulseaudio')
+makedepends=('rust' 'cbindgen' 'clang' 'llvm' 'nodejs' 'nasm' 'python' 'zip' 'unzip' 'm4' 'pkgconf')
+source=("https://ftp.mozilla.org/pub/firefox/releases/$pkgver/source/firefox-$pkgver.source.tar.xz")
+sha256sums=('179f6e2001555ac363f766f7cd1d846799e134b45f27edf870491ad776fd33e9')
+
+build() {
+    cd "firefox-$pkgver"
+    export MOZBUILD_STATE_PATH="$PWD/../mozbuild" MACH_BUILD_PYTHON_NATIVE_PACKAGE_SOURCE=none
+    export MOZCONFIG="$PWD/mozconfig" CXXFLAGS+=" -Wno-invalid-offsetof -fpermissive" CFLAGS+=" -D__int8_t_defined"
+    # clang 22 reports C++'s "using std::size_t" as an unknown kind of type.
+    # bindgen then makes it u64, not usize, which Rust does not accept.
+    python3 - <<'END'
+import json
+d = 'third_party/rust/bindgen/'
+s = open(d + 'ir/ty.rs').read()
+at = '''        let layout = ty.fallible_layout(ctx).ok();
+        let cursor = ty.declaration();
+'''
+new = '''        if ty.kind() == CXType_Unexposed {
+            let full = ty.spelling();
+            let bare = full.strip_prefix("const ").unwrap_or(&full);
+            let rust = match bare.strip_prefix("std::").unwrap_or(bare) {
+                "size_t" | "uintptr_t" => Some("usize"),
+                "ssize_t" | "intptr_t" | "ptrdiff_t" => Some("isize"),
+                _ => None,
+            };
+            if let Some(name) = rust {
+                let int = IntKind::Custom { name, is_signed: name == "isize" };
+                return Ok(ParseResult::New(
+                    Type::new(None, ty.fallible_layout(ctx).ok(), TypeKind::Int(int), ty.is_const()), None));
+            }
+        }
+'''
+if new not in s:
+    assert s.count(at) == 1
+    open(d + 'ir/ty.rs', 'w').write(s.replace(at, new + at))
+    c = json.load(open(d + '.cargo-checksum.json'))
+    c['files'].pop('ir/ty.rs', None)
+    json.dump(c, open(d + '.cargo-checksum.json', 'w'))
+END
+    cat > mozconfig <<END
+ac_add_options --enable-application=browser
+ac_add_options --prefix=/usr
+ac_add_options --host=x86_64-unknown-illumos
+ac_add_options --target=x86_64-unknown-illumos
+ac_add_options --enable-release
+ac_add_options --enable-optimize
+ac_add_options --disable-debug-symbols
+ac_add_options --disable-crashreporter
+ac_add_options --disable-tests
+ac_add_options --disable-updater
+ac_add_options --enable-update-channel=default
+ac_add_options --enable-pulseaudio
+ac_add_options --enable-system-pixman
+ac_add_options --with-system-zlib
+ac_add_options --with-intl-api
+ac_add_options --with-clang-path=/opt/local/bin/clang
+ac_add_options --with-libclang-path=/opt/local/lib
+ac_add_options --without-wasm-sandboxed-libraries
+END
+    # The largest files can run out of memory when four compile at once.
+    ./mach build || ./mach build -j2
+}
+
+package() {
+    cd "firefox-$pkgver"
+    DESTDIR="$pkgdir" ./mach install
+}

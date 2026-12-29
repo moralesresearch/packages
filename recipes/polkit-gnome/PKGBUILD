@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: CDDL-1.0
+# Copyright 2026 Abdon Morales
+pkgname=polkit-gnome
+pkgver=0.105
+pkgrel=1
+pkgdesc="Password dialog for administrator rights"
+arch=('x86_64')
+url="https://gitlab.freedesktop.org/polkit/polkit"
+license=('LGPL-2.0-or-later')
+depends=('gtk3' 'polkit')
+makedepends=('intltool' 'pkgconf')
+source=("https://download.gnome.org/sources/polkit-gnome/$pkgver/polkit-gnome-$pkgver.tar.xz")
+sha512sums=('eae2504959bca6f2b53dbad1b743fc0414b82897e62623af80ee74c4080a10d6b07a4c90151ee1264891f27373321b8697ac8a747cba5254c765b4cd9161bd42')
+
+build() {
+    cd "polkit-gnome-$pkgver"
+    ./configure --prefix=/usr --sysconfdir=/etc --localstatedir=/var \
+        --libexecdir=/usr/lib/polkit-gnome --disable-static
+    make
+}
+
+package() {
+    make -C "polkit-gnome-$pkgver" DESTDIR="$pkgdir" install
+}

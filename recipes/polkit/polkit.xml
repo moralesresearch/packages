@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE service_bundle SYSTEM "@DTD@">
+<!-- SPDX-License-Identifier: CDDL-1.0
+     Copyright 2026 Abdon Morales
+     Decides who may do what an administrator can. -->
+<service_bundle type='manifest' name='polkit'>
+<service name='system/polkit' type='service' version='1'>
+  <create_default_instance enabled='true'/>
+  <single_instance/>
+  <dependency name='name-services' grouping='require_all' restart_on='none' type='service'>
+    <service_fmri value='svc:/milestone/name-services'/>
+  </dependency>
+  <dependency name='dbus' grouping='require_all' restart_on='restart' type='service'>
+    <service_fmri value='svc:/system/dbus'/>
+  </dependency>
+  <exec_method type='method' name='start' exec='/lib/svc/method/svc-polkit' timeout_seconds='60'/>
+  <exec_method type='method' name='stop' exec=':kill' timeout_seconds='60'/>
+  <template>
+    <common_name><loctext xml:lang='C'>administrator rights (polkit)</loctext></common_name>
+  </template>
+</service>
+</service_bundle>

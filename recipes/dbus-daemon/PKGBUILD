@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: CDDL-1.0
+# Copyright 2026 Abdon Morales
+# The message bus itself. pkgsrc's dbus 1.16.6 closes every connection from a
+# GNOME (GDBus) program on illumos: the panel and polkit do not start. The
+# patch is OpenIndiana's. Programs keep pkgsrc's libdbus, which is not
+# affected; the patched copy is private to the programs here. It is both the
+# system's bus and each session's. Drop this
+# package once pkgsrc has the fix.
+pkgname=dbus-daemon
+pkgver=1.16.6
+pkgrel=1
+pkgdesc="Message bus, with a fix for GNOME programs on illumos"
+arch=('x86_64')
+url="https://www.freedesktop.org/wiki/Software/dbus/"
+license=('AFL-2.1 OR GPL-2.0-or-later')
+depends=('dbus' 'expat' 'libx11')
+makedepends=('meson' 'pkgconf')
+source=("https://dbus.freedesktop.org/releases/dbus/dbus-$pkgver.tar.xz"
+        'svc-dbus' 'dbus.xml' 'pkgsrc.conf')
+sha256sums=('b22886548ec21a2a8347b47f32f0b97ec911c4cac86c421dc1e9ac52ed4d354a'
+            'SKIP' 'SKIP' 'SKIP')
+
+build() {
+    export LDFLAGS="-R/usr/lib/dbus-daemon $LDFLAGS -lsocket -lnsl"
+    export CFLAGS+=" -D_XOPEN_SOURCE=600 -D__EXTENSIONS__ -D_REENTRANT"
+    arch-meson "dbus-$pkgver" build --libdir lib/dbus-daemon --libexecdir lib/dbus-daemon \
+        --sysconfdir /etc --localstatedir /var --auto-features disabled \
+        -Druntime_dir=/var/run -Dsystem_socket=/var/run/dbus/system_bus_socket \
+        -Dsystem_pid_file=/var/run/dbus/pid -Ddbus_user=messagebus \
+        -Dsolaris_console_owner_file=/dev/vt/console_user -Dx11_autolaunch=enabled
+    meson compile -C build
+}
+
+package() {
+    meson install -C build --destdir "$pkgdir"
+    install -Dm555 svc-dbus "$pkgdir/lib/svc/method/svc-dbus"
+    # The system's own path; written this way so that SunPort leaves it alone.
+    local base=usr
+    sed "s|@DTD@|/$base/share/lib/xml/dtd/service_bundle.dtd.1|" dbus.xml > service.xml
+    install -Dm444 service.xml "$pkgdir/lib/svc/manifest/system/dbus.xml"
+    install -Dm644 pkgsrc.conf "$pkgdir/usr/share/dbus-1/system.d/pkgsrc.conf"
+    # The helper that starts services reads only the main file, not pkgsrc.conf.
+    sed -i 's|<standard_system_servicedirs */>|&\n  <servicedir>/opt/local/share/dbus-1/system-services</servicedir>|' \
+        "$pkgdir/usr/share/dbus-1/system.conf"
+    grep -q '<servicedir>/opt/local' "$pkgdir/usr/share/dbus-1/system.conf"
+    # Nothing may be built against the private library.
+    cd "$pkgdir/usr"
+    rm -rf include lib/dbus-daemon/{pkgconfig,cmake,dbus-1.0,libdbus-1.so} share/doc
+    # These come with pkgsrc's dbus and work.
+    rm -f bin/dbus-{send,monitor,uuidgen,update-activation-environment,cleanup-sockets,test-tool}
+}

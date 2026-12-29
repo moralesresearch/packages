@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: CDDL-1.0
+# Copyright 2026 Abdon Morales
+pkgname=libppd
+pkgver=2.1.1
+pkgrel=1
+pkgdesc="Printer description (PPD) files as a library"
+arch=('x86_64')
+url="https://github.com/OpenPrinting/libppd"
+license=('Apache-2.0')
+depends=('libcups' 'libcupsfilters' 'ghostscript' 'poppler-utils' 'zlib')
+makedepends=('pkgconf')
+source=("https://github.com/OpenPrinting/libppd/releases/download/$pkgver/libppd-$pkgver.tar.xz")
+sha256sums=('3fa341cc03964046d2bf6b161d80c1b4b2e20609f38d860bcaa11cb70c1285e4')
+
+build() {
+    cd "$pkgname-$pkgver"
+    export CPPFLAGS+=" -D_POSIX_PTHREAD_SEMANTICS -D__EXTENSIONS__"
+    ./configure --prefix=/usr --sysconfdir=/etc --localstatedir=/var --disable-static \
+        --disable-mutool --disable-acroread
+    make
+}
+
+package() {
+    make -C "$pkgname-$pkgver" DESTDIR="$pkgdir" install
+}

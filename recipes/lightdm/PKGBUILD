@@ -1,0 +1,53 @@
+# SPDX-License-Identifier: CDDL-1.0
+# Copyright 2026 Abdon Morales
+# The login screen's service. It checks passwords: review changes with care.
+#
+# The patches are OpenIndiana's, without four of theirs:
+#   04 lists users from 101 up; ours does it below, and keeps nologin hidden
+#   12, 13 run shell commands with the real user ID still root
+#   17 is OpenIndiana's own settings, one of them VNC without a password
+# 18 is theirs without the part that needs 12. 20 also clears errno first.
+# 24 is ours.
+pkgname=lightdm
+pkgver=1.30.0
+pkgrel=1
+pkgdesc="Login screen service"
+arch=('x86_64')
+url="https://github.com/canonical/lightdm"
+license=('GPL-3.0-or-later' 'LGPL-2.0-only' 'LGPL-3.0-only')
+depends=('dbus-daemon' 'glib2' 'libgcrypt' 'libx11' 'libxcb' 'libXdmcp' 'libxklavier')
+makedepends=('autoconf' 'automake' 'libtool' 'intltool' 'gtk-doc' 'gobject-introspection' 'itstool' 'yelp-tools' 'pkgconf' 'gettext')
+source=("https://github.com/CanonicalLtd/lightdm/releases/download/$pkgver/lightdm-$pkgver.tar.xz"
+        'svc-lightdm' 'lightdm.xml' 'lightdm-session')
+sha256sums=('a118779650a3a5b20f05d53c4f9e377b484fbc1810a6b0914a60840d9a581f95'
+            'SKIP' 'SKIP' 'SKIP')
+
+build() {
+    cd "lightdm-$pkgver"
+    export CPPFLAGS+=" -D_XOPEN_SOURCE=700 -D__EXTENSIONS__"
+    autoreconf -fi
+    ./configure --prefix=/usr --sbindir=/usr/bin --libexecdir=/usr/lib/lightdm \
+        --sysconfdir=/etc --localstatedir=/var --disable-static --disable-tests \
+        --disable-vala --disable-libaudit --disable-liblightdm-qt --disable-liblightdm-qt5 \
+        --with-greeter-session=lightdm-gtk-greeter --with-user-session=gnome2
+    make
+}
+
+package() {
+    make -C "lightdm-$pkgver" DESTDIR="$pkgdir" install
+    # These name Linux modules. Without them illumos's own rules apply (its
+    # "other" service). Those let an account without a password in unless the
+    # program objects; 24-empty-password.patch does.
+    rm -r "$pkgdir/etc/pam.d" "$pkgdir/etc/init" "$pkgdir/etc/apparmor.d"
+    # Accounts start at 100 on illumos.
+    sed -i -e 's/^minimum-uid=.*/minimum-uid=100/' \
+        -e 's|^hidden-shells=.*|& /usr/bin/false|' "$pkgdir/etc/lightdm/users.conf"
+    chmod 600 "$pkgdir/etc/lightdm/keys.conf"   # can hold keys for remote screens
+    install -Dm755 lightdm-session "$pkgdir/usr/bin/lightdm-session"
+    install -Dm555 svc-lightdm "$pkgdir/lib/svc/method/svc-lightdm"
+    # The file format's definition is the system's own; written this way so
+    # that SunPort does not point it at /opt/opensun.
+    local base=usr
+    sed "s|@DTD@|/$base/share/lib/xml/dtd/service_bundle.dtd.1|" lightdm.xml > service.xml
+    install -Dm444 service.xml "$pkgdir/lib/svc/manifest/application/graphical-login/lightdm.xml"
+}

@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: CDDL-1.0
+# Copyright 2026 Abdon Morales
+pkgname=libcupsfilters
+pkgver=2.1.1
+pkgrel=1
+pkgdesc="Print filters as a library: PDF, PostScript and images"
+arch=('x86_64')
+url="https://github.com/OpenPrinting/libcupsfilters"
+license=('Apache-2.0')
+depends=('libcups' 'qpdf' 'ghostscript' 'poppler-cpp' 'poppler-utils' 'fontconfig' 'lcms2' 'libexif' 'libjpeg-turbo' 'libpng' 'libtiff')
+makedepends=('pkgconf' 'ttf-dejavu')
+source=("https://github.com/OpenPrinting/libcupsfilters/releases/download/$pkgver/libcupsfilters-$pkgver.tar.xz")
+sha256sums=('6c303e36cfde05a6c88fb940c62b6a18e7cdbfb91f077733ebc98f104925ce36')
+
+build() {
+    cd "$pkgname-$pkgver"
+    export CPPFLAGS+=" -D_POSIX_PTHREAD_SEMANTICS -D__EXTENSIONS__"
+    local font=$(find /opt/local/share/fonts -name DejaVuSans.ttf | head -1)   # for the tests
+    ./configure --prefix=/usr --sysconfdir=/etc --localstatedir=/var --disable-static \
+        --enable-poppler --disable-mutool --disable-dbus --with-test-font-path="$font"
+    make
+}
+
+package() {
+    make -C "$pkgname-$pkgver" DESTDIR="$pkgdir" install
+}

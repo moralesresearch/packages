@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: CDDL-1.0
+# Copyright 2026 Abdon Morales
+pkgname=gvfs
+pkgver=1.60.0
+pkgrel=1
+pkgdesc="Trash, network shares and archives in the file manager"
+arch=('x86_64')
+url="https://gitlab.gnome.org/GNOME/gvfs"
+license=('LGPL-2.0-or-later')
+depends=('glib2' 'dbus' 'libsoup3' 'libxml2' 'libarchive' 'libsecret' 'libgcrypt' 'libnfs' 'samba' 'avahi' 'gcr4' 'gsettings-desktop-schemas' 'openssh')
+makedepends=('meson' 'gdbus-codegen' 'docbook-xsl' 'pkgconf' 'gettext')
+source=("https://download.gnome.org/sources/gvfs/${pkgver%.*}/gvfs-$pkgver.tar.xz")
+sha512sums=('4897f8bcaa4e8d1eb73f797080e30bc6a442729d93f1ab958add719fe8cd7a30777a1ff26ef807f86fa62edd15529426fa974f01c0081bd3b72af8ae03c01385')
+
+build() {
+    # msghdr and the other POSIX forms of sockets.
+    export CFLAGS+=" -D_XOPEN_SOURCE=600 -D__EXTENSIONS__" LDFLAGS+=" -lsocket -lnsl -R/usr/lib/gvfs"
+    # Off: what needs Linux (udisks, udev, systemd, FUSE) or online accounts.
+    arch-meson "gvfs-$pkgver" build -Dudisks2=false -Dgudev=false \
+        -Dlogind=false -Dfuse=false -Dgoa=false -Dgoogle=false \
+        -Donedrive=false -Dafc=false -Dgphoto2=false -Dmtp=false \
+        -Dcdda=false -Dbluray=false -Dadmin=false -Dkeyring=true \
+        -Dsystemduserunitdir=no -Dtmpfilesdir=no -Dman=false
+    meson compile -C build
+}
+
+package() {
+    meson install -C build --destdir "$pkgdir"
+}

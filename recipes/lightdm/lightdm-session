@@ -1,0 +1,18 @@
+#!/bin/sh
+# SPDX-License-Identifier: CDDL-1.0
+# Copyright 2026 Abdon Morales
+# Starts a desktop session. LightDM runs this as the user, with the session's
+# command as arguments.
+
+for f in /etc/profile "$HOME/.profile" /etc/xprofile "$HOME/.xprofile"; do
+    [ -r "$f" ] && . "$f"
+done
+PATH=/usr/bin:/opt/local/bin:$PATH
+XDG_DATA_DIRS=${XDG_DATA_DIRS:-/usr/share:/opt/local/share}
+export PATH XDG_DATA_DIRS
+
+[ -r "$HOME/.Xresources" ] && xrdb -nocpp -merge "$HOME/.Xresources"
+[ -r "$HOME/.Xmodmap" ] && xmodmap "$HOME/.Xmodmap"
+
+# LightDM passes the command as one string.
+eval "exec $*"

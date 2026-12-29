@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: CDDL-1.0
+# Copyright 2026 Abdon Morales
+pkgname=gnome-keyring
+pkgver=3.36.0
+pkgrel=1
+pkgdesc="Stores passwords and keys"
+arch=('x86_64')
+url="https://wiki.gnome.org/Projects/GnomeKeyring"
+license=('GPL-2.0-or-later')
+depends=('gcr' 'gtk3' 'libgcrypt' 'openssh')
+makedepends=('docbook-xsl' 'libxslt' 'pkgconf' 'gettext')
+source=("https://download.gnome.org/sources/gnome-keyring/${pkgver%.*}/gnome-keyring-$pkgver.tar.xz")
+sha512sums=('e5aed36ad109cbd2dcb534843f8565829366acc955cadc6e9bbe87ebbb6a8a907211aa3a42f7f26148ac69726af2f9238965707d1259319435bd20aa8c4859ed')
+
+build() {
+    cd "gnome-keyring-$pkgver"
+    # Its module opens the user's keyring at login. illumos's pam_modules.h
+    # needs pam_appl.h first, which configure's test leaves out but the code
+    # does not; PAM_EXTERN is Linux's.
+    export ac_cv_header_security_pam_modules_h=yes CPPFLAGS+=" -DPAM_EXTERN=extern"
+    ./configure --prefix=/usr --sysconfdir=/etc --localstatedir=/var \
+        --with-pam-dir=/usr/lib/security --enable-pam --disable-doc --disable-selinux \
+        --without-libcap-ng
+    make
+}
+
+package() {
+    make -C "gnome-keyring-$pkgver" DESTDIR="$pkgdir" install
+}

@@ -1,0 +1,9 @@
+#!/bin/sh
+# SPDX-License-Identifier: CDDL-1.0
+# Copyright 2026 Abdon Morales
+# Starts the login screen. LightDM gives it an almost empty environment, and
+# this system's themes and settings are in two places.
+PATH=/usr/bin:/opt/local/bin:/bin
+XDG_DATA_DIRS=/usr/share:/opt/local/share
+export PATH XDG_DATA_DIRS
+exec "$@"

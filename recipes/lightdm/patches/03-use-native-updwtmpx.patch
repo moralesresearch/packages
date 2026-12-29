@@ -1,0 +1,22 @@
+From OpenIndiana (oi-userland, components/desktop/lightdm), 03-use-native-updwtmpx.
+
+diff --git a/src/session-child.c b/src/session-child.c
+index eef51e4..c9478d1 100644
+--- a/src/session-child.c
++++ b/src/session-child.c
+@@ -192,6 +192,7 @@ read_xauth (void)
+     return x_authority_new (x_authority_family, x_authority_address, x_authority_address_length, x_authority_number, x_authority_name, x_authority_data, x_authority_data_length);
+ }
+ 
++#ifndef __sun__
+ /* GNU provides this but we can't rely on that so let's make our own version */
+ static void
+ updwtmpx (const gchar *wtmp_file, struct utmpx *ut)
+@@ -213,6 +214,7 @@ updwtmpx (const gchar *wtmp_file, struct utmpx *ut)
+ 
+     updwtmp (wtmp_file, &u);
+ }
++#endif
+ 
+ #if HAVE_LIBAUDIT
+ static void

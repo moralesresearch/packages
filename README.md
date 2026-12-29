@@ -10,6 +10,7 @@ system uses that name.
 
 | Folder | Holds |
 | --- | --- |
+| [`recipes/`](recipes/) | Our patches and recipes; `build-list.txt` names the packages to build |
 | [`ips/`](ips/) | Turns built packages into an IPS repository, and that into plain files for GitHub Pages. `actions/` adds the users, folders and file modes a package needs |
 | [`web/`](web/) | The website, made from that repository |
 

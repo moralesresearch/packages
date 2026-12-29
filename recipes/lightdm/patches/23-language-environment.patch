@@ -1,0 +1,14 @@
+From OpenIndiana (oi-userland, components/desktop/lightdm), 23-language-environment.
+
+diff --git a/src/session-child.c b/src/session-child.c
+index 7adab35..02a4a9b 100644
+--- a/src/session-child.c
++++ b/src/session-child.c
+@@ -607,6 +607,7 @@ session_child_run (int argc, char **argv)
+                 "LC_MESSAGES",
+                 "LC_ALL",
+                 "LANG",
++                "LANGUAGE",
+                 NULL
+             };
+             for (int i = 0; locale_var_names[i] != NULL; i++)
