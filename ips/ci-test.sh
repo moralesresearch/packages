@@ -35,17 +35,17 @@ file opt/opensun/share/repository-check path=opt/opensun/share/repository-check 
 P
 }
 serve() { (cd $1 && exec "$PY" -m http.server $2 >"$top/$R/http-$2.log" 2>&1) & server=$!; sleep 3; }
-n=$(cat run-number); live=https://moralesresearch.github.io/packages/
+n=$(cat run-number)
 
 say "what may be published: nothing that waits for review"
 # Starting from nothing by mistake would give clients old package numbers again.
-code=$(/usr/bin/curl --retry 5 --retry-all-errors -sS -o /dev/null -w '%{http_code}' ${live}versions/0/)
-echo "the site answers $code"
-if [ "$code" = 200 ]; then                   # add to what it has now
+if [ -e published/site2.tar.gz ]; then       # add to what the site has now
+    mkdir $W/now && gtar xzf published/site2.tar.gz -C $W/now || die "unpacking the published packages"
+    serve $W/now 8001
     pkgrepo create $W/pub && pkgrepo -s $W/pub set publisher/prefix=opensun-os &&
-        pkgrecv -s $live -d $W/pub -m latest '*' > $W/recv.log 2>&1 || { tail -5 $W/recv.log; die "getting the published packages"; }
-    pkgrepo -s $W/pub info
-elif [ "$code" != 404 ] || [ ! -e first-deployment ]; then die "cannot read the published packages"
+        pkgrecv -s http://127.0.0.1:8001/ -d $W/pub -m latest '*' > $W/recv.log 2>&1 || { tail -5 $W/recv.log; die "getting the published packages"; }
+    kill $server; rm -r $W/now published; pkgrepo -s $W/pub info
+elif [ ! -e first-deployment ]; then die "the published packages are missing"
 fi
 "$PY" ips/proto2ips.py --repo $W/pub --work $W/w1 -- $builds > $R/publish.log 2>&1; rc=$?
 grep -v "^  pkgsrc/" $R/publish.log; [ $rc = 0 ] || die "publishable packages"
