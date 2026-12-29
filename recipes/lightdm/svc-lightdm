@@ -15,16 +15,28 @@ export PATH XDG_DATA_DIRS
 # what /etc/lightdm/pam.conf says, between two marks, and drop it when that file
 # goes. Lines an administrator wrote for lightdm win; without any, the system's
 # rules for every other program apply.
+usable() {  # a module that can't be opened stops every sign-in, an optional one too
+    while read -r service type flag module rest; do
+        case $module in /*)
+            if [ ! -f "$module" ] || ldd "$module" 2>&1 | grep 'not found' >/dev/null; then
+                echo "$module can't be used, going on without it" >&2; continue
+            fi ;;
+        esac
+        printf '%s\t%s %s\t%s\n' "$service" "$type" "$flag" "$module${rest:+ $rest}"
+    done
+}
 sync_pam() {
     conf=${1:-/etc/pam.conf} own=${2:-/etc/lightdm/pam.conf} new=$conf.lightdm
     a='# BEGIN lightdm, kept by svc-lightdm' b='# END lightdm'
     case "$(grep -xc "$a" "$conf") $(grep -xc "$b" "$conf")" in
-        '0 0'|'1 1') ;;
+        '0 0') ;;
+        '1 1') [ "$(grep -xn "$a" "$conf" | cut -d: -f1)" -lt "$(grep -xn "$b" "$conf" | cut -d: -f1)" ] ||
+               { echo "$conf: the marks for lightdm are the wrong way round, leaving it alone"; return; } ;;
         *) echo "$conf: the marks for lightdm are damaged, leaving it alone"; return ;;
     esac
     cp -p "$conf" "$new" && sed "/^$a\$/,/^$b\$/d" "$conf" > "$new" || { rm -f "$new"; return; }
-    if [ -r "$own" ] && ! grep '^[ 	]*lightdm[ 	]' "$new" >/dev/null; then
-        { echo "$a"; grep -v '^#' "$own"; echo "$b"; } >> "$new" || { rm -f "$new"; return; }
+    if [ -r "$own" ] && ! grep -i '^[ 	]*lightdm[ 	]' "$new" >/dev/null; then
+        { echo "$a"; grep -v '^#' "$own" | usable; echo "$b"; } >> "$new" || { rm -f "$new"; return; }
     fi
     if cmp -s "$conf" "$new"; then rm -f "$new"; else mv "$new" "$conf"; fi
 }

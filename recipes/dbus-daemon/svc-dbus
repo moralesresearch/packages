@@ -5,6 +5,12 @@
 
 . /lib/svc/share/smf_include.sh
 
+# Only the bus itself: what it started would end at this signal.
+if [ "$1" = refresh ]; then
+    kill -HUP "$(cat /var/run/dbus/pid)" || exit $SMF_EXIT_ERR_FATAL
+    exit $SMF_EXIT_OK
+fi
+
 # /var/run is empty after each start of the system.
 [ -d /var/run/dbus ] || mkdir -m 0755 /var/run/dbus || exit $SMF_EXIT_ERR_FATAL
 rm -f /var/run/dbus/pid
