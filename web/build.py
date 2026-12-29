@@ -128,6 +128,7 @@ def index(pkgs, url):
 <p>On a test machine or virtual machine with OmniOS r151060 or newer, as root:</p>
 <pre class="cmd"><code>pkg set-publisher -g {e(url)} {PUB}
 pkg install desktop/gcalctool2</code><button type="button" data-copy hidden>Copy</button></pre>
+<p class="soft">If it stops with “Too Many Requests” or “Service Unavailable”, wait a minute and run it again: it goes on where it stopped. The site is on GitHub Pages, which limits how much one computer may ask for at a time.</p>
 <p class="soft">Use the search above to find packages: <code>pkg search -r</code> does not work with this repository.</p>''', hero)
 
 
