@@ -8,7 +8,7 @@
 top=$(cd "$(dirname "$0")/.." && pwd)
 cd "$top" || exit 1
 R=results; W=/var/tmp/ips; mkdir -p $R $W
-say() { echo; echo "##### $*"; }
+say() { echo; echo "##### $(date +%T) $*"; }
 die() { echo "FAILED: $*"; exit 1; }
 
 say build
