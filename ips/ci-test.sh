@@ -72,7 +72,7 @@ pack $W/site site1 & p1=$!; pack $W/site2 site2 & p2=$!; wait $p1 && wait $p2 ||
 
 say "what the repository server in IPS shows"
 ls /usr/lib/pkg.depotd && { /usr/lib/pkg.depotd -d $W/repo -p 8001 --readonly >$R/depotd.log 2>&1 & sleep 15
-  for p in en/index.shtml en/catalog.shtml versions/0 publisher/0; do curl -s -o "$R/depotd-$(basename $p).txt" -w "$p %{http_code} %{size_download}\n" http://127.0.0.1:8001/$p; done; kill $!; }
+  for p in en/index.shtml en/catalog.shtml versions/0 publisher/0; do curl -s -o "$R/depotd-$(basename $p).txt" -w "$p %{http_code} %{size_download}\n" http://127.0.0.1:8001/$p; done; kill $!; } 2>/dev/null
 
 say "clean system"
 export PATH=/usr/bin:/usr/sbin:/sbin; hash -r
@@ -105,7 +105,8 @@ bash ips/run-shot.sh $R/installed.xwd "$2" && echo "PROGRAM RUNS"
 
 say "the whole desktop"
 # OmniOS has its own message bus at the same paths; OpenSun OS will only have ours.
-pkg install --reject system/library/dbus 'desktop/*' 'editor/*' 'shell/bash-completion' 2>&1 | grep -v '^Download: *[0-9]' | tail -40; all=${PIPESTATUS[0]}
+# hal needs OmniOS's, and entire ties the system to one release of all of them.
+pkg install --reject system/library/dbus --reject service/hal --reject entire 'desktop/*' 'editor/*' 'shell/bash-completion' 2>&1 | grep -v '^Download: *[0-9]' | tail -40; all=${PIPESTATUS[0]}
 pkg list 'desktop/*' | tail -70
 cache
 echo "libraries that programs do not find:"
