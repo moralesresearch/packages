@@ -1,0 +1,73 @@
+From OpenIndiana (oi-userland, components/desktop/lightdm), 10-set-console.
+
+diff --git a/src/session-child.c b/src/session-child.c
+index 07e267c..c6aac49 100644
+--- a/src/session-child.c
++++ b/src/session-child.c
+@@ -305,10 +305,50 @@ session_child_run (int argc, char **argv)
+     }
+     if (xdisplay)
+     {
++#ifdef __sun__
++   gchar *out;
++#endif
++
+ #ifdef PAM_XDISPLAY
+         pam_set_item (pam_handle, PAM_XDISPLAY, xdisplay);
+ #endif
++
++#ifdef __sun__
++ 
++       /* We can't get real device name for X display on this stage.
++        * But we can use the following logic.
++        * 1. Local sessions without VT support. If the display is ":0",
++        *    we can set device to tty if it starts with "/dev/vt/", otherwise we 
++        *    set the device as "/dev/console" to gain device permissions.
++        *    The later only happens on those systems do not has VT support such as
++        *    old Solaris. So far, Linux and OpenSolaris with VT support.
++        * 2. XDMCP sessions, we set device as "/dev/dtremote"
++        * 3. Local sessions like SunRay, Xvfb, Xvnc, we set device as
++        *    "/dev/dtlocal"
++        */
++        if (remote_host_name) {
++                /* This is for XDMCP sessions. */
++                out = "/dev/dtremote";
++        } else  {
++                if (g_str_equal (xdisplay, ":0")) {
++                        /* This is for local session run on console. */
++                        if (g_str_has_prefix(tty,"/dev/vt/")){
++                              out=tty;
++                        } else {
++                              out = "/dev/console";
++                        }
++                } else {
++                        /* This is for local sessions like 
++                         * SunRay, Xvfb, Xvnc, etc. */
++                        out = "/dev/dtlocal";
++                }
++        }
++	
++        g_printerr ("lightdm: Got tty: '%s'", out);
++        pam_set_item (pam_handle, PAM_TTY, out);
++#else
+         pam_set_item (pam_handle, PAM_TTY, xdisplay);
++#endif
+     }
+     else if (tty)
+         pam_set_item (pam_handle, PAM_TTY, tty);
+diff --git a/src/x-server.c b/src/x-server.c
+index ae64808..88c235d 100644
+--- a/src/x-server.c
++++ b/src/x-server.c
+@@ -152,7 +152,11 @@ x_server_connect_session (DisplayServer *display_server, Session *session)
+         g_autofree gchar *tty_text = NULL;
+         g_autofree gchar *vt_text = NULL;
+ 
++#ifdef __sun__
++        tty_text = g_strdup_printf ("/dev/vt/%d", vt);
++#else
+         tty_text = g_strdup_printf ("/dev/tty%d", vt);
++#endif
+         session_set_tty (session, tty_text);
+ 
+         vt_text = g_strdup_printf ("%d", vt);

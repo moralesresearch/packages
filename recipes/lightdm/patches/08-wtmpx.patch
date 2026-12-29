@@ -1,0 +1,41 @@
+From OpenIndiana (oi-userland, components/desktop/lightdm), 08-wtmpx.
+
+diff --git a/src/session-child.c b/src/session-child.c
+index c9478d1..07e267c 100644
+--- a/src/session-child.c
++++ b/src/session-child.c
+@@ -346,6 +346,8 @@ session_child_run (int argc, char **argv)
+         /* Write record to btmp database */
+         if (authentication_result == PAM_AUTH_ERR)
+         {
++/* We don't have btmp database */
++#ifndef __sun__
+             struct utmpx ut;
+             struct timeval tv;
+ 
+@@ -366,6 +368,7 @@ session_child_run (int argc, char **argv)
+             ut.ut_tv.tv_usec = tv.tv_usec;
+ 
+             updwtmpx ("/var/log/btmp", &ut);
++#endif
+ 
+ #if HAVE_LIBAUDIT
+             audit_event (AUDIT_USER_LOGIN, username, -1, remote_host_name, tty, FALSE);
+@@ -710,7 +713,7 @@ session_child_run (int argc, char **argv)
+             if (!pututxline (&ut))
+                 g_printerr ("Failed to write utmpx: %s\n", strerror (errno));
+             endutxent ();
+-            updwtmpx ("/var/log/wtmp", &ut);
++            updwtmpx ("/var/adm/wtmpx", &ut);
+ 
+ #if HAVE_LIBAUDIT
+             audit_event (AUDIT_USER_LOGIN, username, uid, remote_host_name, tty, TRUE);
+@@ -751,7 +754,7 @@ session_child_run (int argc, char **argv)
+             if (!pututxline (&ut))
+                 g_printerr ("Failed to write utmpx: %s\n", strerror (errno));
+             endutxent ();
+-            updwtmpx ("/var/log/wtmp", &ut);
++            updwtmpx ("/var/adm/wtmpx", &ut);
+ 
+ #if HAVE_LIBAUDIT
+             audit_event (AUDIT_USER_LOGOUT, username, uid, remote_host_name, tty, TRUE);

@@ -1,0 +1,13 @@
+#!/sbin/sh
+# SPDX-License-Identifier: CDDL-1.0
+# Copyright 2026 Abdon Morales
+# Start method of svc:/application/graphical-login/lightdm.
+
+. /lib/svc/share/smf_include.sh
+
+# LightDM starts itself again by name for each session, and looks up Xorg.
+PATH=/usr/bin:/opt/local/bin:/opt/local/sbin:/bin:/sbin
+export PATH
+
+/usr/bin/lightdm &
+exit $SMF_EXIT_OK

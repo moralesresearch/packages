@@ -1,0 +1,102 @@
+From OpenIndiana (oi-userland, components/desktop/lightdm), 19-disable-shutdown-buttons.
+
+diff --git a/liblightdm-gobject/power.c b/liblightdm-gobject/power.c
+index e2073ad..171d64f 100644
+--- a/liblightdm-gobject/power.c
++++ b/liblightdm-gobject/power.c
+@@ -11,6 +11,7 @@
+ #include <config.h>
+ 
+ #include <string.h>
++#include <stdlib.h>
+ #include <gio/gio.h>
+ 
+ #include "lightdm/power.h"
+@@ -116,6 +117,10 @@ ck_call_function (const gchar *function, GVariant *parameters, GError **error)
+ gboolean
+ lightdm_get_can_suspend (void)
+ {
++    /* It is not local X11 session */
++    if (!getenv("XDG_VTNR"))
++        return FALSE;
++    
+     g_autoptr(GVariant) r = login1_call_function ("CanSuspend", NULL, NULL);
+     gboolean can_suspend = FALSE;
+     if (r)
+@@ -158,6 +163,10 @@ lightdm_get_can_suspend (void)
+ gboolean
+ lightdm_suspend (GError **error)
+ {
++    /* It is not local X11 session */
++    if (!getenv("XDG_VTNR"))
++        return FALSE;
++
+     g_autoptr(GError) login1_error = NULL;
+     g_autoptr(GVariant) login1_result = login1_call_function ("Suspend", g_variant_new("(b)", FALSE), &login1_error);
+     if (login1_result)
+@@ -186,6 +195,10 @@ lightdm_suspend (GError **error)
+ gboolean
+ lightdm_get_can_hibernate (void)
+ {
++    /* It is not local X11 session */
++    if (!getenv("XDG_VTNR"))
++        return FALSE;
++
+     g_autoptr(GVariant) r = login1_call_function ("CanHibernate", NULL, NULL);
+     gboolean can_hibernate = FALSE;
+     if (r)
+@@ -228,6 +241,10 @@ lightdm_get_can_hibernate (void)
+ gboolean
+ lightdm_hibernate (GError **error)
+ {
++    /* It is not local X11 session */
++    if (!getenv("XDG_VTNR"))
++        return FALSE;
++
+     g_autoptr(GError) login1_error = NULL;
+     g_autoptr(GVariant) login1_result = login1_call_function ("Hibernate", g_variant_new("(b)", FALSE), &login1_error);
+     if (login1_result)
+@@ -256,6 +273,10 @@ lightdm_hibernate (GError **error)
+ gboolean
+ lightdm_get_can_restart (void)
+ {
++    /* It is not local X11 session */
++    if (!getenv("XDG_VTNR"))
++        return FALSE;
++
+     g_autoptr(GVariant) r = login1_call_function ("CanReboot", NULL, NULL);
+     gboolean can_restart = FALSE;
+     if (r)
+@@ -288,6 +309,10 @@ lightdm_get_can_restart (void)
+ gboolean
+ lightdm_restart (GError **error)
+ {
++    /* It is not local X11 session */
++    if (!getenv("XDG_VTNR"))
++        return FALSE;
++
+     g_autoptr(GError) login1_error = NULL;
+     g_autoptr(GVariant) login1_result = login1_call_function ("Reboot", g_variant_new("(b)", FALSE), &login1_error);
+     if (login1_result)
+@@ -307,6 +332,10 @@ lightdm_restart (GError **error)
+ gboolean
+ lightdm_get_can_shutdown (void)
+ {
++    /* It is not local X11 session */
++    if (!getenv("XDG_VTNR"))
++        return FALSE;
++
+     g_autoptr(GVariant) r = login1_call_function ("CanPowerOff", NULL, NULL);
+     gboolean can_shutdown = FALSE;
+     if (r)
+@@ -339,6 +368,10 @@ lightdm_get_can_shutdown (void)
+ gboolean
+ lightdm_shutdown (GError **error)
+ {
++    /* It is not local X11 session */
++    if (!getenv("XDG_VTNR"))
++        return FALSE;
++
+     g_autoptr(GError) login1_error = NULL;
+     g_autoptr(GVariant) login1_result = login1_call_function ("PowerOff", g_variant_new("(b)", FALSE), &login1_error);
+     if (login1_result)

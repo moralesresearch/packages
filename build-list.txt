@@ -11,3 +11,5 @@ bash-completion
 polkit-gnome
 gnome-keyring
 gvfs
+lightdm
+lightdm-gtk-greeter

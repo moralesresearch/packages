@@ -1,0 +1,49 @@
+From OpenIndiana (oi-userland, components/desktop/lightdm), 11-login-device-permissions.
+
+diff --git a/src/Makefile.am b/src/Makefile.am
+index d87b018..439a7b3 100644
+--- a/src/Makefile.am
++++ b/src/Makefile.am
+@@ -89,7 +89,8 @@ lightdm_LDADD = \
+ 	$(LIGHTDM_LIBS) \
+ 	$(top_builddir)/common/libcommon.la \
+ 	-lgcrypt \
+-	-lpam
++	-lpam \
++	-ldevinfo
+ 
+ dm_tool_SOURCES = \
+ 	dm-tool.c
+diff --git a/src/session-child.c b/src/session-child.c
+index c6aac49..ffd768e 100644
+--- a/src/session-child.c
++++ b/src/session-child.c
+@@ -13,6 +13,7 @@
+ #include <grp.h>
+ #include <glib.h>
+ #include <security/pam_appl.h>
++#include <libdevinfo.h>
+ #include <utmp.h>
+ #include <utmpx.h>
+ #include <sys/mman.h>
+@@ -593,6 +594,10 @@ session_child_run (int argc, char **argv)
+         return EXIT_FAILURE;
+     }
+ 
++    if (!remote_host_name && !g_strcmp0(xdisplay,":0") && (g_str_has_prefix (tty, "/dev/vt/") || !g_strcmp0(tty,"/dev/console"))){
++       di_devperm_login (tty,user_get_uid (user),user_get_gid (user), NULL);
++    }
++
+     /* Check what logind session we are, or fallback to ConsoleKit */
+     const gchar *login1_session_id = pam_getenv (pam_handle, "XDG_SESSION_ID");
+     g_autofree gchar *console_kit_cookie = NULL;
+@@ -800,6 +805,9 @@ session_child_run (int argc, char **argv)
+             audit_event (AUDIT_USER_LOGOUT, username, uid, remote_host_name, tty, TRUE);
+ #endif
+         }
++        if (!remote_host_name && !g_strcmp0(xdisplay,":0") && (g_str_has_prefix (tty, "/dev/vt/") || !g_strcmp0(tty,"/dev/console"))){
++            di_devperm_logout (tty);
++        }
+     }
+ 
+     /* Remove X authority */
