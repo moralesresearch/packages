@@ -7,7 +7,9 @@
 
 # LightDM starts itself again by name for each session, and looks up Xorg.
 PATH=/usr/bin:/opt/local/bin:/opt/local/sbin:/bin:/sbin
-export PATH
+# Where the login screen and the desktops describe themselves.
+XDG_DATA_DIRS=/usr/share:/opt/local/share
+export PATH XDG_DATA_DIRS
 
 /usr/bin/lightdm &
 exit $SMF_EXIT_OK
