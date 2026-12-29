@@ -32,7 +32,7 @@ def hashes(n):
 
 def burst(todo, threads, rate=None):
     """Ask for files until one is refused; rate is the most requests a second."""
-    start, lock, done, bad = time.time(), threading.Lock(), [0], []
+    start, lock, done, hiccups, bad = time.time(), threading.Lock(), [0], [0], []
 
     def work():
         conn = http.client.HTTPSConnection(url.netloc, timeout=30)
@@ -50,12 +50,16 @@ def burst(todo, threads, rate=None):
                 print('  ', type(e).__name__, e)
                 conn = http.client.HTTPSConnection(url.netloc, timeout=30)
                 continue
-            if r.status != 200:
+            if r.status >= 500:                    # a hiccup, not a refusal
+                hiccups[0] += 1
+                with lock:
+                    todo.append(h)
+            elif r.status != 200:
                 bad.append((r.status, dict(r.getheaders())))
     ts = [threading.Thread(target=work) for _ in range(threads)]
     [t.start() for t in ts]; [t.join() for t in ts]
     s = time.time() - start
-    print(f'{threads} connections, {rate or "no"} limit a second: {done[0]} requests in {s:.0f} s ({done[0] / s:.0f}/s)', 'then ' + str(bad[0][0]) if bad else 'all fine')
+    print(f'{threads} connections, {rate or "no"} limit a second: {done[0]} requests in {s:.0f} s ({done[0] / s:.0f}/s), {hiccups[0]} server errors,', 'then ' + str(bad[0][0]) if bad else 'all fine')
     if bad:
         print('  ', {k: v for k, v in bad[0][1].items() if re.search('retry|limit|server|via|served|date', k, re.I)})
         while one('file/1/' + probe)[0].status != 200:
@@ -68,4 +72,4 @@ probe = files.pop()
 print(len(files), 'files')
 burst(files, 20)
 burst(files, 20)
-burst(files, 4, 20)
+burst(files, 8, 40)
