@@ -7,7 +7,7 @@ name: IPS test
 
 on:
   push:
-    branches: ['claude/**']
+    branches: [main]
     paths: ['ips/**', 'web/**', '.github/workflows/test.yml']
   pull_request:
     paths: ['ips/**', 'web/**', '.github/workflows/test.yml']
@@ -79,7 +79,7 @@ jobs:
   # update once the second has been deployed.
   pages1:
     needs: test
-    if: "!cancelled() && needs.test.outputs.installed == 'yes' && github.event_name != 'pull_request' && (github.ref_name == 'main' || github.ref_name == 'claude/project-thread-b6c04n')"
+    if: "!cancelled() && needs.test.outputs.installed == 'yes' && github.event_name != 'pull_request' && github.ref_name == 'main'"
     runs-on: ubuntu-24.04
     permissions: { contents: read, pages: write, id-token: write }
     environment: github-pages

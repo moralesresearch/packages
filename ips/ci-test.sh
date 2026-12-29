@@ -86,8 +86,8 @@ pkg install --sync-actuators 'desktop/*' 2>&1 | grep -v '^Download: *[0-9]' | ta
 pkg list 'desktop/*' | tail -60
 cache
 echo "libraries that programs do not find:"
-find /opt/opensun -type f \( -perm -u+x -o -name '*.so*' \) | while read -r f; do
-    ldd "$f" 2>/dev/null | grep 'not found' | awk -v f="$f" '{print "  " f ": " $1}'; done | sort | uniq | head -60
+find /opt/opensun -type f \( -perm -u+x -o -name '*.so*' \) -print | xargs -P 4 -n 25 bash -c '
+    for f; do ldd "$f" 2>/dev/null | awk -v f="$f" "/not found/ {print \"  \" f \": \" \$1}"; done' _ | sort -u | head -60
 bash ips/run-shot.sh $R/nautilus.xwd nautilus --no-desktop
 say "requests the client made"
 sed -E 's/.*"(GET|POST|HEAD) ([^ ]*) .*" ([0-9]+).*/\1 \2 \3/; s#/(file/1)/[0-9a-f]+#/\1/HASH#; s#/manifest/0/.* #/manifest/0/NAME #' $R/http.log | sort | uniq -c | sort -rn | head -20
