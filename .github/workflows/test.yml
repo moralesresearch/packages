@@ -61,10 +61,10 @@ jobs:
           path: results/
 
   # The same from the real GitHub Pages site: install the first version, then
-  # update once the second has been deployed. Only on the default branch.
+  # update once the second has been deployed.
   pages1:
     needs: test
-    if: github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch
+    if: github.event_name != 'pull_request' && contains(fromJSON('["main","claude/project-thread-b6c04n"]'), github.ref_name)
     runs-on: ubuntu-24.04
     permissions: { contents: read, pages: write, id-token: write }
     environment: github-pages
