@@ -21,23 +21,33 @@ build() {
     cd "firefox-$pkgver"
     export MOZBUILD_STATE_PATH="$PWD/../mozbuild" MACH_BUILD_PYTHON_NATIVE_PACKAGE_SOURCE=none
     export MOZCONFIG="$PWD/mozconfig" CXXFLAGS+=" -Wno-invalid-offsetof -fpermissive" CFLAGS+=" -D__int8_t_defined"
-    # clang 22 no longer says where C++'s "using std::size_t" comes from, and
-    # bindgen then makes it u64, not usize, which Rust does not accept for
-    # callbacks. Adds to OpenIndiana's Bug1795899.patch.
+    # clang 22 reports C++'s "using std::size_t" as an unknown kind of type.
+    # bindgen then makes it u64, not usize, which Rust does not accept.
     python3 - <<'END'
 import json
 d = 'third_party/rust/bindgen/'
 s = open(d + 'ir/ty.rs').read()
-at = '                182 /* CXType_Using */ => {\n'
-new = '''                    if matches!(ty.spelling().as_str(), "size_t" | "std::size_t") {
-                        let kind = TypeKind::Int(IntKind::Custom { name: "usize", is_signed: false });
-                        return Ok(ParseResult::New(
-                            Type::new(None, ty.fallible_layout(ctx).ok(), kind, false), None));
-                    }
+at = '''        let layout = ty.fallible_layout(ctx).ok();
+        let cursor = ty.declaration();
 '''
-assert at in s
+new = '''        if ty.kind() == CXType_Unexposed {
+            let full = ty.spelling();
+            let bare = full.strip_prefix("const ").unwrap_or(&full);
+            let rust = match bare.strip_prefix("std::").unwrap_or(bare) {
+                "size_t" | "uintptr_t" => Some("usize"),
+                "ssize_t" | "intptr_t" | "ptrdiff_t" => Some("isize"),
+                _ => None,
+            };
+            if let Some(name) = rust {
+                let int = IntKind::Custom { name, is_signed: name == "isize" };
+                return Ok(ParseResult::New(
+                    Type::new(None, ty.fallible_layout(ctx).ok(), TypeKind::Int(int), ty.is_const()), None));
+            }
+        }
+'''
 if new not in s:
-    open(d + 'ir/ty.rs', 'w').write(s.replace(at, at + new))
+    assert s.count(at) == 1
+    open(d + 'ir/ty.rs', 'w').write(s.replace(at, new + at))
     c = json.load(open(d + '.cargo-checksum.json'))
     c['files'].pop('ir/ty.rs', None)
     json.dump(c, open(d + '.cargo-checksum.json', 'w'))
