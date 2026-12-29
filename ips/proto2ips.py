@@ -59,7 +59,7 @@ def published(repo):
             name, (version, _, release) = unquote(os.path.basename(d)), unquote(f).split(':')[0].partition('-')
             order = [int(n) for n in re.findall(r'\d+', version.split(',')[0])], [int(n) for n in re.findall(r'\d+', release)], unquote(f)
             if name not in have or order > have[name][0]:
-                key = re.search(r'name=org.opensun-os.build value=(\S+)', open(os.path.join(d, f)).read())
+                key = re.search(r'name=org.opensun-os.build value="?([0-9a-f]+)', open(os.path.join(d, f)).read())
                 have[name] = order, version, release, key and key.group(1)
     return have
 
