@@ -13,7 +13,7 @@ from urllib.parse import quote
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PUB = 'opensun-os'
-SECTIONS = {'desktop': 'OpenSun desktop', 'pkgsrc': 'Libraries from pkgsrc'}
+SECTIONS = {'desktop': 'OpenSun desktop', 'pkgsrc': 'Libraries from pkgsrc', 'test': 'Tests'}
 e = lambda s: html.escape(str(s), quote=True)
 
 
@@ -40,7 +40,7 @@ def read(site):
     for name, versions in base.items():
         full = [v['version'] for v in versions]
         full.sort(key=lambda v: ([[int(n) for n in p.split('.')] for p in re.split('[,-]', v.split(':')[0])], v.split(':')[1]))
-        p = dict(name=name, versions=[v.split(':')[0].split(',')[0] + '-' + v.split(':')[0].rsplit('-', 1)[1] for v in reversed(full)],
+        p = dict(name=name, versions=[re.sub(',[^-]*', '', v.split(':')[0]) for v in reversed(full)],
                  fmri=f'{name}@{full[-1]}', attrs={}, files=[], links=0, size=0, deps=[], users=[])
         for line in open(f'{site}/manifest/0/{name}@{full[-1]}'):
             if not line.strip():

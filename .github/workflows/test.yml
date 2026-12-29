@@ -87,8 +87,9 @@ jobs:
           for f in *.xwd; do [ -f $f ] && python3 ../ips/xwd2png.py $f ${f%.xwd}.png && rm $f; done
           # For readers that can see the log but not fetch files.
           for f in *.png; do [ -f $f ] && { echo; echo "BEGIN $f"; base64 -w 200 $f; echo "END $f"; }; done
-          mkdir -p t && tar xzf site2.tar.gz -C t && { echo; echo "BEGIN site"; (cd t && tar cJf - catalog manifest versions publisher status) | base64 -w 200; echo "END site"; du -sh t; rm -r t; }
+          mkdir -p t && tar xzf site2.tar.gz -C t && { echo; echo "BEGIN site"; (cd t && tar cJf - catalog manifest versions publisher status) | base64 -w 200; echo "END site"; du -sh t; }
           true
+      - run: python3 web/build.py results/t https://moralesresearch.github.io/packages/ && rm -r results/t
       - uses: actions/upload-artifact@v4
         if: always()
         with:
