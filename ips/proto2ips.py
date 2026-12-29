@@ -3,13 +3,14 @@
 # Copyright 2026 Abdon Morales
 """Publish built packages to an IPS repository. Runs on illumos.
 
-  proto2ips.py --repo DIR --work DIR [--branch N] BUILDS_DIR NAME...
+  proto2ips.py --repo DIR --work DIR BUILDS_DIR [NAME...]
 
-BUILDS_DIR holds NAME-KEY.tgz (installed tree, rooted at /) and NAME-KEY.json,
-as SunPort writes them. Libraries that still come from pkgsrc's binaries in
+BUILDS_DIR is what SunPort hands over: index.json, NAME-KEY.tgz (the installed
+files, rooted at /) and NAME-KEY.json. Libraries that still come from pkgsrc's binaries in
 /opt/local are published too, as pkgsrc/NAME, so that an install is complete.
 """
-import argparse, glob, json, os, re, shutil, subprocess, sys
+import argparse, json, os, re, shutil, subprocess, sys
+from concurrent.futures import ThreadPoolExecutor
 
 PUB = 'opensun-os'
 LOCAL = '/opt/local/'
@@ -37,16 +38,21 @@ def esc(s):
     return '"' + s.replace('\\', '\\\\').replace('"', '\\"') + '"'
 
 
+def stem(name):
+    """Our package names, by section."""
+    return {'pico': 'editor/', 'bash-completion': 'shell/'}.get(name, 'desktop/') + name
+
+
 class Package:
     key = None                                     # names the build; None for pkgsrc's
 
-    def __init__(self, name, fmri, tree, work):
-        self.name, self.fmri, self.tree = name, fmri, tree
+    def __init__(self, name, fmri, tree, work, needs, attrs):
+        self.name, self.fmri, self.tree, self.needs, self.attrs = name, fmri, tree, needs, attrs
         self.base = os.path.join(work, 'manifests', name.replace('/', '%2F'))
 
-    def manifest(self, attrs):
+    def manifest(self):
         lines = [f'set name=pkg.fmri value=pkg://{PUB}/{self.fmri}']
-        lines += [f'set name={k} value={esc(str(v))}' for k, v in attrs if v]
+        lines += [f'set name={k} value={esc(str(v))}' for k, v in self.attrs if v]
         for line in run('pkgsend', 'generate', self.tree).splitlines():
             # /opt, /etc and the like belong to the system: name only our own directories.
             m = re.match(r'dir .*\bpath=(\S+)', line)
@@ -62,6 +68,15 @@ class Package:
         dep = run('pkgdepend', 'generate', '-md', self.tree, self.base + '.p5m', ok=(0, 1))
         with open(self.base + '.dep', 'w') as f:
             f.write(dep)
+
+    def add_needs(self, known):
+        """pkgdepend sees libraries and scripts. Add what is only named in the recipe."""
+        res = self.base + '.dep.res'
+        have = set(re.findall(r'^depend .*?fmri=(?:pkg:/+)?(?:%s/)?([^@\s]+)' % PUB, open(res).read(), re.M))
+        with open(res, 'a') as f:
+            for n in sorted(set(self.needs) - have - {self.name}):
+                if n in known:
+                    f.write(f'depend fmri=pkg:/{known[n].split(",")[0]} type=require\n')
 
 
 def pkgsrc_of(path):
@@ -93,24 +108,55 @@ def made_by_scripts(full):
 
 
 def pkgsrc_closure(start):
-    seen, todo = set(), list(start)
+    """Every pkgsrc package needed, with the ones each needs itself."""
+    needs, todo = {}, list(start)
     while todo:
         p = todo.pop()
-        if p in seen:
+        if p in needs:
             continue
-        seen.add(p)
-        for pat in run('pkg_info', '-qn', p).split():
-            got = subprocess.run(['pkg_info', '-e', pat], stdout=subprocess.PIPE, text=True).stdout.split()
-            todo += got
-    return seen
+        needs[p] = [g for pat in run('pkg_info', '-qn', p).split() for g in installed(pat)]
+        todo += needs[p]
+    return needs
+
+
+def installed(pattern):
+    return subprocess.run(['pkg_info', '-e', pattern], stdout=subprocess.PIPE, text=True).stdout.split()
+
+
+def base_name(full):
+    return re.match(r'(.+)-(\d[^-]*)$', full).groups()
+
+
+def choose(a):
+    """The builds to publish, in build order, as (name, information, files)."""
+    index = json.load(open(a.builds + '/index.json'))
+    todo, out, held = a.names or [p['name'] for p in index], [], {}
+    for p in index:
+        if p['name'] not in todo:
+            continue
+        info = json.load(open(f"{a.builds}/{p['info']}"))
+        waits = [d for d in info['runtime']['ours'] if d in held]
+        if info.get('review') and not a.unreviewed and p['name'] not in a.reviewed:
+            held[p['name']] = info['review']
+        elif waits:
+            held[p['name']] = 'needs ' + ' '.join(waits)
+        else:
+            out.append((p, info))
+    for n, why in held.items():
+        print(f'held back for review: {n} ({why})')
+    missing = set(todo) - {p['name'] for p in index}
+    if missing or not out:
+        sys.exit(f"not in the builds: {' '.join(missing) or 'anything to publish'}")
+    return out
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--repo', required=True); ap.add_argument('--work', required=True)
-    ap.add_argument('--branch', default='1'); ap.add_argument('--extra', nargs='*', default=[], help='pkgsrc packages to add')
+    ap.add_argument('--extra', nargs='*', default=[], help='pkgsrc packages to add')
     ap.add_argument('--reviewed', nargs='*', default=[], help='packages a person has looked at')
-    ap.add_argument('builds'); ap.add_argument('names', nargs='+')
+    ap.add_argument('--unreviewed', action='store_true', help='for tests: publish packages that wait for review too')
+    ap.add_argument('builds'); ap.add_argument('names', nargs='*', help='default: all in index.json')
     a = ap.parse_args()
     shutil.rmtree(a.work, ignore_errors=True)
     os.makedirs(a.work + '/manifests')
@@ -119,61 +165,68 @@ def main():
         run('pkgrepo', '-s', a.repo, 'set', f'publisher/prefix={PUB}')
     release = run('uname', '-r').strip()          # 5.11
 
-    ours, pkgs, need, summary = [], [], set(), []
-    for name in a.names:
-        hits = [h for h in glob.glob(f'{a.builds}/{name}-*.json') if re.fullmatch(re.escape(name) + r'-[0-9a-f]{16}\.json', os.path.basename(h))]
-        if len(hits) != 1:
-            sys.exit(f'{name}: expected one build, found {len(hits)}')
-        info = json.load(open(hits[0]))
-        meta = info.get('meta', {})
-        if info.get('review') and name not in a.reviewed:
-            sys.exit(f"{name}: needs a person's review first ({info['review']})")
+    ours, pkgs, start, drift = [], [], set(), []
+    for p, info in choose(a):
+        name, meta = p['name'], info['meta']
         tree = f'{a.work}/tree/{name}'
         os.makedirs(tree)
-        run('gtar', 'xzf', os.path.abspath(hits[0][:-5] + '.tgz'), '-C', tree)
+        run('gtar', 'xzf', os.path.abspath(f"{a.builds}/{p['files']}"), '-C', tree)
         if not any(files for _, _, files in os.walk(tree)):
             sys.exit(f'{name}: the build installed no files')
-        v = ips_version(info['version'])
-        fmri = f"desktop/{name}@{v},{release}-{meta.get('pkgrel', a.branch)}"
-        p = Package('desktop/' + name, fmri, tree, a.work)
-        p.key = os.path.basename(hits[0])[-21:-5]
-        p.manifest([('org.opensun-os.build', p.key), ('pkg.summary', meta.get('pkgdesc') or name), ('pkg.human-version', info['version']),
-                    ('info.upstream-url', meta.get('url')), ('variant.arch', 'i386'),
-                    ('org.opensun-os.license', meta.get('license')), ('org.opensun-os.review', info.get('review'))])
-        need |= elf_needs(tree)
-        ours.append(p)
-    # What a program opens by name (themes, icons, fonts) ldd cannot see; --extra names those.
-    conf = 0
-    start = {pkgsrc_of(f) for f in need} | {run('pkg_info', '-e', e).strip() for e in a.extra}
-    for full in sorted(pkgsrc_closure(start - {None, ''})):
-        name, ver = re.match(r'(.+)-(\d[^-]*)$', full).groups()
+        lic = meta.get('license')
+        needs = [stem(d) for d in info['runtime']['ours']]
+        for d in info['runtime']['pkgsrc']:
+            got = installed(d['name'])
+            start |= set(got)
+            needs += ['pkgsrc/' + base_name(g)[0] for g in got]
+            if got and base_name(got[0])[1] != d['version']:
+                drift.append(f"{d['name']} {d['version']} -> {base_name(got[0])[1]}")
+        start |= {pkgsrc_of(f) for f in elf_needs(tree)}
+        q = Package(stem(name), f"{stem(name)}@{ips_version(info['version'])},{release}-{meta['pkgrel']}", tree, a.work, needs, [
+            ('org.opensun-os.build', p['key']), ('pkg.summary', meta.get('pkgdesc') or name), ('pkg.human-version', info['version']),
+            ('info.upstream-url', meta.get('url')), ('variant.arch', 'i386'),
+            ('org.opensun-os.license', ' '.join(lic) if isinstance(lic, list) else lic), ('org.opensun-os.review', info.get('review'))])
+        q.key = p['key']
+        ours.append(q)
+    if drift:
+        print('pkgsrc has changed since the build:', ', '.join(sorted(set(drift))))
+    start |= {i for e in a.extra for i in installed(e)}
+    conf, needs = 0, pkgsrc_closure(start - {None, ''})
+    for full in sorted(needs):
+        name, ver = base_name(full)
         tree = f'{a.work}/tree/pkgsrc-{name}'
         os.makedirs(tree)
         files = [f[1:] for f in run('pkg_info', '-qL', full).splitlines() if f.startswith('/') and os.path.lexists(f)]
         extra = [f for f in made_by_scripts(full) if f not in files]
         conf += len(extra); files += extra
-        if not files:                              # a meta package
-            continue
-        with open(a.work + '/list', 'w') as f:
-            f.write('\n'.join(files) + '\n')
-        run('bash', '-c', f'set -o pipefail; gtar cf - -C / --no-recursion -T {a.work}/list | gtar xf - -C {tree}')
+        if files:                                  # none in a meta package
+            with open(a.work + '/list', 'w') as f:
+                f.write('\n'.join(files) + '\n')
+            run('bash', '-c', f'set -o pipefail; gtar cf - -C / --no-recursion -T {a.work}/list | gtar xf - -C {tree}')
         comment = [l for l in run('pkg_info', '-qc', full).splitlines() if l.strip()]
         lic = re.search(r'^LICENSE=\s*(.*)', run('pkg_info', '-qB', full), re.M)
-        p = Package('pkgsrc/' + name, f'pkgsrc/{name}@{ips_version(ver)},{release}-1', tree, a.work)
-        p.manifest([('pkg.summary', comment[0] if comment else name), ('pkg.human-version', ver), ('variant.arch', 'i386'),
-                    ('org.opensun-os.license', lic and lic.group(1)), ('org.opensun-os.origin', 'pkgsrc.smartos.org trunk')])
-        pkgs.append(p)
+        pkgs.append(Package('pkgsrc/' + name, f'pkgsrc/{name}@{ips_version(ver)},{release}-1', tree, a.work, ['pkgsrc/' + base_name(n)[0] for n in needs[full]], [
+            ('pkg.summary', comment[0] if comment else name), ('pkg.human-version', ver), ('variant.arch', 'i386'),
+            ('org.opensun-os.license', lic and lic.group(1)), ('org.opensun-os.origin', 'pkgsrc.smartos.org trunk')]))
 
     every = ours + pkgs
+    with ThreadPoolExecutor(os.cpu_count()) as ex:
+        list(ex.map(Package.manifest, every))
+    owner, clash = {}, []
+    for p in every:
+        for path in re.findall(r'^(?:file|link|hardlink) .*?\bpath=(\S+)', open(p.base + '.p5m').read(), re.M):
+            if owner.setdefault(path, p.name) != p.name:
+                clash.append(f'{path}: {owner[path]} and {p.name}')
+    if clash:
+        print(f'{len(clash)} files are in two packages:\n  ' + '\n  '.join(clash[:30]))
     # Finds the package that holds each library, among ours and the system's own.
     r = subprocess.run(['pkgdepend', 'resolve', '-m'] + [p.base + '.dep' for p in every], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     unresolved = r.stdout.strip()
     with open(a.work + '/unresolved.txt', 'w') as f:
         f.write(unresolved + '\n')
-    have = {}
+    have, known, new, summary = {}, {p.name: p.fmri for p in every}, 0, []
     for f in json.loads(run('pkgrepo', '-s', a.repo, 'list', '-F', 'json') or '[]'):
         have[f"{f['name']}@{f['version'].rsplit(':', 1)[0]}"] = f['pkg.fmri']
-    new = 0
     for p in every:
         if p.fmri in have:                         # never two different builds of one version
             old = re.search(r'name=org.opensun-os.build value=(\S+)', run('pkgrepo', '-s', a.repo, 'contents', '-t', 'set', have[p.fmri]))
@@ -184,6 +237,7 @@ def main():
         res = p.base + '.dep.res'
         if not os.path.exists(res):
             sys.exit(f'{p.name}: dependencies were not resolved\n{unresolved[-4000:]}')
+        p.add_needs(known)
         run('pkgsend', '-s', a.repo, 'publish', '--no-catalog', '-d', p.tree, res)
         summary.append((p.fmri, sum(1 for l in open(res) if l.startswith('depend')),
                         sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(p.tree) for f in fs if not os.path.islink(os.path.join(d, f)))))
@@ -192,7 +246,7 @@ def main():
     for s in summary:
         print('  %-60s %3d depends %10d bytes' % s)
     if unresolved:
-        print('unresolved (first lines):\n' + '\n'.join(unresolved.splitlines()[:40]))
+        print('unresolved (first lines):\n' + '\n'.join(unresolved.splitlines()[:60]))
 
 
 if __name__ == '__main__':
