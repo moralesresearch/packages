@@ -39,6 +39,10 @@ package() {
     sed "s|@DTD@|/$base/share/lib/xml/dtd/service_bundle.dtd.1|" dbus.xml > service.xml
     install -Dm444 service.xml "$pkgdir/lib/svc/manifest/system/dbus.xml"
     install -Dm644 pkgsrc.conf "$pkgdir/usr/share/dbus-1/system.d/pkgsrc.conf"
+    # The helper that starts services reads only the main file, not pkgsrc.conf.
+    sed -i 's|<standard_system_servicedirs */>|&\n  <servicedir>/opt/local/share/dbus-1/system-services</servicedir>|' \
+        "$pkgdir/usr/share/dbus-1/system.conf"
+    grep -q '<servicedir>/opt/local' "$pkgdir/usr/share/dbus-1/system.conf"
     # Nothing may be built against the private library.
     cd "$pkgdir/usr"
     rm -rf include lib/dbus-daemon/{pkgconfig,cmake,dbus-1.0,libdbus-1.so} share/doc
