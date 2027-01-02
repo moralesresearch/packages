@@ -1,0 +1,13 @@
+#!/sbin/sh
+# SPDX-License-Identifier: CDDL-1.0
+# Copyright 2027 Abdon Morales
+# Start method of svc:/application/cups/scheduler.
+
+. /lib/svc/share/smf_include.sh
+
+# CUPS makes its own folders and sets their rights, but not the ones above them.
+for d in /var/cache /var/log /var/spool; do
+    [ -d $d ] || mkdir -p -m 0755 $d || exit $SMF_EXIT_ERR_FATAL
+done
+/opt/local/sbin/cupsd || exit $SMF_EXIT_ERR_FATAL
+exit $SMF_EXIT_OK

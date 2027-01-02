@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: CDDL-1.0
 # Copyright 2027 Abdon Morales
 # session-test.sh DESKTOP.xwd DIALOG.xwd: in a desktop session of an ordinary
-# user, change the time zone, get the weather and shut down. Needs the whole
+# user, change the time zone, get the weather, print and shut down. Needs the whole
 # desktop installed and lock-test.sh's user joe; says SESSION PASSED at the end.
 P=/opt/opensun L=/opt/local here=$(cd "$(dirname "$0")" && pwd) n=0 d=/var/tmp/session
 export PATH=/usr/bin:/usr/sbin:/sbin:$P/bin:$L/bin:$L/sbin
@@ -15,7 +15,7 @@ rm -rf $d; mkdir -p $d/fb; cp "$here/lock-test.py" "$here/weather-test.py" $d/; 
 bus=svc:/system/dbus:default
 svcadm disable -s svc:/system/polkit; svcadm disable -s $bus; svcadm refresh $bus; svcadm enable -s $bus; svcadm enable -s svc:/system/polkit
 svcs $bus polkit; svcprop -p start/exec $bus; pgrep -fl dbus-daemon
-[ -s /var/lib/dbus/machine-id ] || { bad "our message bus does not start"; tail -20 "$(svcs -L $bus)"; }
+[ -s /var/lib/dbus/machine-id ] && [ "$(svcs -Ho state $bus polkit | sort -u)" = online ] || { bad "our message bus does not start"; tail -20 "$(svcs -L $bus)"; }
 
 # There is no real screen here, so the session never counts as the active one,
 # and policy only lets that one do these things.
@@ -103,6 +103,22 @@ for i in 1 2 3; do
 done
 case $report in *KAUS*) case $weather in valid*) ;; *) bad "no weather" ;; esac ;; *) echo "the weather service does not answer, not checked" ;; esac
 
+# Printing: a page through the filters to a printer on the network, which is us.
+svcs cups/scheduler; lpstat -r; lpinfo -m 2>/dev/null | wc -l
+$py - $d/printed <<'PY' &
+import socket, sys
+s = socket.create_server(('127.0.0.1', 9100)); s.settimeout(90)
+c, _ = s.accept(); c.settimeout(60)
+with open(sys.argv[1], 'wb') as f:
+    while data := c.recv(65536):
+        f.write(data)
+PY
+printer=$!; sleep 2
+lpadmin -p test -E -v socket://127.0.0.1:9100 -m drv:///sample.drv/generic.ppd
+echo "A page for the test" > $d/page.txt; chmod a+r $d/page.txt; su joe -c "lp -d test $d/page.txt"
+wait $printer; ls -l $d/printed; head -c 60 $d/printed | head -2
+head -c 2000 $d/printed 2>/dev/null | grep -q '%!PS' || { bad "nothing was printed"; lpstat -t; tail -30 /var/log/cups/error_log; }
+lpadmin -x test
 cp -p $d/stop.orig $scripts/ck-system-stop; cp -p $d/restart.orig $scripts/ck-system-restart; rm -f $rule
 set_zone $dir/UTC >/dev/null; sed "s|^TZ=.*|TZ=$was|" /etc/default/init > $d/init && cat $d/init > /etc/default/init
 [ $n = 0 ] && echo "SESSION PASSED"
