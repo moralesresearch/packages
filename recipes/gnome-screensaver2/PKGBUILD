@@ -52,7 +52,7 @@ build() {
         --with-kbd-layout-indicator --with-libnotify
     make
     gcc -m64 -O2 -Wall -Wextra -Werror -fstack-protector-strong -o check-password ../check-password.c -lpam
-    elfdump -d check-password | grep -E 'NEEDED|PATH'
+    elfdump -d check-password | grep -E 'NEEDED|PATH' || :
 }
 
 package() {
