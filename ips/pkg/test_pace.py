@@ -28,13 +28,9 @@ class Server(http.server.ThreadingHTTPServer):
         self.limit, self.flaky, self.broken = limit, set(flaky), broken
         self.times, self.refused, self.closed_until = [], collections.Counter(), 0
         self.lock = threading.Lock()
-        # Not "127.0.0.1", which is never slowed down.
-        self.url = "http://127.0.0.2:%d/" % self.server_port
+        # Another way to write 127.0.0.1, which itself is never slowed down.
+        self.url = "http://127.1:%d/" % self.server_port
         threading.Thread(target=self.serve_forever, daemon=True).start()
-
-    def server_bind(self):
-        self.server_address = ("0.0.0.0", 0)
-        super().server_bind()
 
     def answer(self, name):
         with self.lock:
@@ -90,7 +86,9 @@ def fetch(server, n, rate, cancel_after=None):
     """Download n files at once; returns the seconds it took."""
     gs.PKG_CLIENT_MAX_REQUEST_RATE = rate
     gs.pkg_client_too_many_wait, gs.pkg_client_unavailable_wait = WAIT, 0.1
-    e = engine.CurlTransportEngine(mock.MagicMock())
+    xport = mock.MagicMock()
+    xport.stats.__getitem__.return_value.consecutive_errors = 0
+    e = engine.CurlTransportEngine(xport)
     start = time.monotonic()
     track = mock.Mock(spec=["check_cancelation"])
     track.check_cancelation = lambda: bool(cancel_after and time.monotonic() - start > cancel_after)
