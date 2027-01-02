@@ -7,7 +7,7 @@
 # and the original ConsoleKit code stays, as there is no logind.
 pkgname=gnome-screensaver2
 pkgver=2.30.2
-pkgrel=2
+pkgrel=3
 pkgdesc="Screensaver and screen locker of GNOME 2"
 arch=('x86_64')
 url="https://gitlab.gnome.org/Archive/gnome-screensaver"

@@ -10,13 +10,6 @@ bad() { echo "WRONG: $*"; n=$((n + 1)); }
 py=$(sed -n '1s/^#!\([^ ]*\).*/\1/p' /usr/bin/pkg)
 rm -rf $d; mkdir -p $d/fb; cp "$here/lock-test.py" "$here/weather-test.py" $d/; chmod 755 $d; chmod 644 $d/*.py
 
-# The bus that runs is still OmniOS's: change to ours, as the next start of the
-# system would.
-bus=svc:/system/dbus:default
-svcadm disable -s svc:/system/polkit; svcadm disable -s $bus; svcadm refresh $bus; svcadm enable -s $bus; svcadm enable -s svc:/system/polkit
-svcs $bus polkit; svcprop -p start/exec $bus; pgrep -fl dbus-daemon
-[ -s /var/lib/dbus/machine-id ] && [ "$(svcs -Ho state $bus polkit | sort -u)" = online ] || { bad "our message bus does not start"; tail -20 "$(svcs -L $bus)"; }
-
 # There is no real screen here, so the session never counts as the active one,
 # and policy only lets that one do these things.
 rule=/etc/polkit-1/rules.d/00-session-test.rules
@@ -27,7 +20,15 @@ polkit.addRule(function(action, subject) {
         return polkit.Result.YES;
 });
 J
-chmod 644 $rule; sleep 3
+chmod 644 $rule
+
+# The bus that runs is still OmniOS's: change to ours, as the next start of the
+# system would.
+bus=svc:/system/dbus:default
+svcadm disable -s svc:/system/polkit; svcadm disable -s $bus; svcadm refresh $bus; svcadm enable -s $bus; svcadm enable -s svc:/system/polkit
+svcs $bus polkit; svcprop -p start/exec $bus; pgrep -fl dbus-daemon
+[ -s /var/lib/dbus/machine-id ] && [ "$(svcs -Ho state $bus polkit | sort -u)" = online ] || { bad "our message bus does not start"; tail -20 "$(svcs -L $bus)"; }
+
 # What ConsoleKit runs to turn the computer off or restart it, which would end
 # the test: put notes in their place, or stop here if it works differently now.
 scripts=$L/lib/ConsoleKit/scripts
