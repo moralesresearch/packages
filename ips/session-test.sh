@@ -26,6 +26,9 @@ chmod 644 $rule
 # system would.
 bus=svc:/system/dbus:default
 svcadm disable -s svc:/system/polkit; svcadm disable -s $bus; svcadm refresh $bus; svcadm enable -s $bus; svcadm enable -s svc:/system/polkit
+for i in $(seq 15); do       # its service counts as online a little too early
+    dbus-send --system --print-reply --dest=org.freedesktop.DBus / org.freedesktop.DBus.GetNameOwner string:org.freedesktop.PolicyKit1 >/dev/null 2>&1 && break; sleep 1
+done
 svcs $bus polkit; svcprop -p start/exec $bus; pgrep -fl dbus-daemon
 [ -s /var/lib/dbus/machine-id ] && [ "$(svcs -Ho state $bus polkit | sort -u)" = online ] || { bad "our message bus does not start"; tail -20 "$(svcs -L $bus)"; }
 
@@ -105,7 +108,7 @@ done
 case $report in *KAUS*) case $weather in valid*) ;; *) bad "no weather" ;; esac ;; *) echo "the weather service does not answer, not checked" ;; esac
 
 # Printing: a page through the filters to a printer on the network, which is us.
-svcs cups/scheduler; lpstat -r; lpinfo -m 2>/dev/null | wc -l
+svcs cups/scheduler; $L/bin/lpstat -r; $L/sbin/lpinfo -m 2>/dev/null | wc -l
 $py - $d/printed <<'PY' &
 import socket, sys
 s = socket.create_server(('127.0.0.1', 9100)); s.settimeout(90)
@@ -115,11 +118,11 @@ with open(sys.argv[1], 'wb') as f:
         f.write(data)
 PY
 printer=$!; sleep 2
-lpadmin -p test -E -v socket://127.0.0.1:9100 -m drv:///sample.drv/generic.ppd
-echo "A page for the test" > $d/page.txt; chmod a+r $d/page.txt; su joe -c "lp -d test $d/page.txt"
+$L/sbin/lpadmin -p test -E -v socket://127.0.0.1:9100 -m drv:///sample.drv/generic.ppd
+echo "A page for the test" > $d/page.txt; chmod a+r $d/page.txt; su joe -c "$L/bin/lp -d test $d/page.txt"
 wait $printer; ls -l $d/printed; head -c 60 $d/printed | head -2
-head -c 2000 $d/printed 2>/dev/null | grep -q '%!PS' || { bad "nothing was printed"; lpstat -t; tail -30 /var/log/cups/error_log; }
-lpadmin -x test
+head -c 2000 $d/printed 2>/dev/null | grep -q '%!PS' || { bad "nothing was printed"; $L/bin/lpstat -t; tail -30 /var/log/cups/error_log; }
+$L/sbin/lpadmin -x test
 cp -p $d/stop.orig $scripts/ck-system-stop; cp -p $d/restart.orig $scripts/ck-system-restart; rm -f $rule
 set_zone $dir/UTC >/dev/null; sed "s|^TZ=.*|TZ=$was|" /etc/default/init > $d/init && cat $d/init > /etc/default/init
 [ $n = 0 ] && echo "SESSION PASSED"

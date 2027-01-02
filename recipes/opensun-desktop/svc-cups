@@ -5,6 +5,12 @@
 
 . /lib/svc/share/smf_include.sh
 
+# Only CUPS itself: pages that are being printed would end at this signal.
+if [ "$1" = refresh ]; then
+    pkill -HUP -o -x cupsd || exit $SMF_EXIT_ERR_FATAL
+    exit $SMF_EXIT_OK
+fi
+
 # CUPS makes its own folders and sets their rights, but not the ones above them.
 for d in /var/cache /var/log /var/spool; do
     [ -d $d ] || mkdir -p -m 0755 $d || exit $SMF_EXIT_ERR_FATAL
