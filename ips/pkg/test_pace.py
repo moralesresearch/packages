@@ -4,6 +4,7 @@
 """Checks pace-downloads.patch: downloads with pkg's own transport engine from
 a local server that refuses clients the way GitHub Pages does."""
 
+import builtins
 import collections
 import http.server
 import os
@@ -15,17 +16,19 @@ from unittest import mock
 import pkg.client.api_errors as api_errors
 import pkg.client.transport.engine as engine
 import pkg.client.transport.exception as tx
+import pkg.client.transport.repo as repo
 from pkg.client import global_settings as gs
 
 WAIT = 2
+builtins._ = str                        # the client sets up translations itself
 
 
 class Server(http.server.ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, limit=10**9, flaky=(), broken=()):
+    def __init__(self, limit=10**9, flaky=(), broken=(), denied=()):
         super().__init__(("127.0.0.1", 0), Handler)
-        self.limit, self.flaky, self.broken = limit, set(flaky), broken
+        self.limit, self.flaky, self.broken, self.denied = limit, set(flaky), broken, denied
         self.times, self.refused, self.closed_until = [], collections.Counter(), 0
         self.lock = threading.Lock()
         # Another way to write 127.0.0.1, which itself is never slowed down.
@@ -41,6 +44,8 @@ class Server(http.server.ThreadingHTTPServer):
             code = 200
             if now < self.closed_until:
                 code = 429
+            elif name in self.denied:
+                code = 401
             elif name in self.broken or name in self.flaky:
                 self.flaky.discard(name)
                 code = 503
@@ -59,43 +64,46 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Retry-After", "0")
+        if code == 401:
+            self.send_header("X-IPkg-Error", "MNT")
         self.end_headers()
         self.wfile.write(body)
+
+    def handle(self):
+        try:
+            super().handle()
+        except ConnectionResetError:    # the client stopped
+            pass
 
     def log_message(self, *args):
         pass
 
 
-class Progress:
-    """Like pkg.client.transport.repo.ProgressCallback."""
-
-    def __init__(self, track):
-        self.track = track
-
-    def progress_callback(self, *sizes):
-        return -1 if self.track.check_cancelation() else 0
-
-    def abort(self):
-        pass
-
-    def commit(self, size):
-        pass
-
-
-def fetch(server, n, rate, cancel_after=None):
-    """Download n files at once; returns the seconds it took."""
+def new_engine(rate):
     gs.PKG_CLIENT_MAX_REQUEST_RATE = rate
     gs.pkg_client_too_many_wait, gs.pkg_client_unavailable_wait = WAIT, 0.1
     xport = mock.MagicMock()
     xport.stats.__getitem__.return_value.consecutive_errors = 0
-    e = engine.CurlTransportEngine(xport)
+    return engine.CurlTransportEngine(xport)
+
+
+def versions(server):
+    """Ask for versions/0, the first request of every command."""
+    uri = mock.Mock(uri=server.url, proxy=None, runtime_proxy=None, ssl_cert=None, ssl_key=None, system=False)
+    uri.key = lambda: (server.url, None)
+    return repo.HTTPRepo(mock.MagicMock(), uri, new_engine(0)).get_versions().read()
+
+
+def fetch(server, n, rate, cancel_after=None):
+    """Download n files at once; returns the seconds it took."""
+    e = new_engine(rate)
     start = time.monotonic()
     track = mock.Mock(spec=["check_cancelation"])
     track.check_cancelation = lambda: bool(cancel_after and time.monotonic() - start > cancel_after)
     with tempfile.TemporaryDirectory() as d:
         for i in range(n):
             e.add_url(server.url + str(i), filepath=os.path.join(d, str(i)), repourl=server.url,
-                      progclass=Progress, progtrack=track)
+                      progclass=repo.ProgressCallback, progtrack=track)
         cpu = time.process_time()
         while e.pending:
             e.run()
@@ -108,10 +116,10 @@ def fetch(server, n, rate, cancel_after=None):
     return time.monotonic() - start
 
 
-def raises(what, *args, **kw):
+def raises(what, call, *args, **kw):
     start = time.monotonic()
     try:
-        fetch(*args, **kw)
+        call(*args, **kw)
     except what as e:
         return e, time.monotonic() - start
     raise AssertionError("no " + what.__name__)
@@ -135,12 +143,24 @@ s = Server(flaky=map(str, range(0, 200, 20))); took = fetch(s, 200, 0)
 assert s.refused[503] == 10, s.refused
 print("10 requests refused with 503 once: got all files in %.1f s" % took)
 
-s = Server(broken=["7"]); e, took = raises(tx.TransportProtoError, s, 20, 0)
-assert e.code == 503 and s.refused[503] == 1 + gs.pkg_client_max_refusals, (e, s.refused)
+s = Server(broken=["7"]); e, took = raises(tx.TransportProtoError, fetch, s, 20, 0)
+assert e.code == 503 and s.refused[503] == 1 + gs.pkg_client_unavailable_retries, (e, s.refused)
 print("a file that is always refused is an error after %d tries" % s.refused[503])
 
 s = Server(); s.closed_until = time.monotonic() + 60
-e, took = raises(api_errors.CanceledException, s, 5, 0, cancel_after=0.7)
+e, took = raises(api_errors.CanceledException, fetch, s, 5, 0, cancel_after=0.7)
 assert took < 1.6, took
 print("canceled during the wait after %.1f s" % took)
+
+s = Server(); s.closed_until = time.monotonic() + 1
+assert versions(s) == b"file versions/0/" and s.refused[429] == 1, s.refused
+print("a command's first request is refused: waits and goes on")
+s = Server(denied=["versions/0/"]); e, took = raises(tx.TransportProtoError, versions, s)
+assert e.code == 401 and "maintenance" in e.details, (e, e.details)
+print("the reason a server gives for 401 still gets through")
+
+s = Server(broken=["3"]); s.url = s.url.replace("127.1", "127.0.0.1")
+e, took = raises(tx.TransportProtoError, fetch, s, 5, 1)
+assert s.refused[503] == 1 and took < 1, (s.refused, took)
+print("the local system is not slowed down, and its refusal is an error at once")
 print("PACE PASSED")

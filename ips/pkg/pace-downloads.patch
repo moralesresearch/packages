@@ -26,10 +26,10 @@ index 0bbf787..f9ffed5 100644
  Maximum number of transport attempts per host before the client aborts the
  operation.
 diff --git a/src/modules/client/__init__.py b/src/modules/client/__init__.py
-index 2b83d1b..2d3a56d 100644
+index 2b83d1b..3201e2d 100644
 --- a/src/modules/client/__init__.py
 +++ b/src/modules/client/__init__.py
-@@ -117,6 +117,17 @@ class GlobalSettings(object):
+@@ -117,6 +117,19 @@ class GlobalSettings(object):
          # Maximum number of transient errors before we abort an
          # endpoint.
          self.pkg_client_max_consecutive_error_default = 4
@@ -42,12 +42,14 @@ index 2b83d1b..2d3a56d 100644
 +        # the same request is refused again).
 +        self.pkg_client_too_many_wait = 310
 +        self.pkg_client_unavailable_wait = 5
-+        # How often one request may be refused before that is an error.
-+        self.pkg_client_max_refusals = 5
++        # How often one request may be refused like that before it is an
++        # error.
++        self.pkg_client_too_many_retries = 5
++        self.pkg_client_unavailable_retries = 3
  
          # The location within the image of the cache for pkg.sysrepo(8)
          self.sysrepo_pub_cache_path = "var/cache/pkg/sysrepo_pub_cache.dat"
-@@ -181,6 +192,19 @@ class GlobalSettings(object):
+@@ -181,6 +194,19 @@ class GlobalSettings(object):
              )
          except ValueError:
              self.PKG_CLIENT_MAX_REDIRECT = self.pkg_client_max_redirect_default
@@ -68,7 +70,7 @@ index 2b83d1b..2d3a56d 100644
  
      def __get_error_log_handler(self):
 diff --git a/src/modules/client/transport/engine.py b/src/modules/client/transport/engine.py
-index d36e856..5daa3f1 100644
+index d36e856..36a4a27 100644
 --- a/src/modules/client/transport/engine.py
 +++ b/src/modules/client/transport/engine.py
 @@ -86,6 +86,8 @@ class CurlTransportEngine(TransportEngine):
@@ -88,7 +90,7 @@ index d36e856..5daa3f1 100644
              self.__chandles.append(eh)
  
          # copy handles into handle freelist
-@@ -120,6 +123,101 @@ class CurlTransportEngine(TransportEngine):
+@@ -120,6 +123,105 @@ class CurlTransportEngine(TransportEngine):
          self.__active_handles = active_handles
          return ret
  
@@ -128,7 +130,9 @@ index d36e856..5daa3f1 100644
 +
 +    def __start_requests(self):
 +        """Start as many queued requests as there are free handles,
-+        unless the host has to be given more time."""
++        unless the host has to be given more time.  Requests behind
++        one that waits are held up too; pkg queues requests for one
++        repository at a time."""
 +
 +        while self.__freehandles and self.__req_q:
 +            if self.__start_delay() > 0:
@@ -157,32 +161,34 @@ index d36e856..5daa3f1 100644
 +
 +        # Without failonerror the caller has been given the text of the
 +        # refusal already.
-+        if treq.httpmethod not in ("GET", "HEAD") or not treq.failonerror:
-+            return False
-+        if treq.refusals >= global_settings.pkg_client_max_refusals:
++        host = self.__paced_host(treq)
++        if not host or not treq.failonerror:
 +            return False
 +        if respcode == http.client.TOO_MANY_REQUESTS:
++            retries = global_settings.pkg_client_too_many_retries
 +            wait = global_settings.pkg_client_too_many_wait
 +        elif respcode == http.client.SERVICE_UNAVAILABLE:
++            retries = global_settings.pkg_client_unavailable_retries
 +            wait = (
 +                global_settings.pkg_client_unavailable_wait
 +                * 2**treq.refusals
 +            )
 +        else:
 +            return False
++        if treq.refusals >= retries:
++            return False
 +
 +        treq.refusals += 1
 +        self.__req_q.append(treq)
 +
-+        host = urlsplit(treq.url).netloc
 +        now = time.monotonic()
 +        before = self.__next_start.get(host, 0)
 +        # Requests that were under way together are refused together.
 +        if now + wait > before + 1:
 +            self.__next_start[host] = now + wait
-+            if wait >= 60 and before < now + 60:
++            if wait >= 10 and before < now + 10:
 +                global_settings.logger.warning(
-+                    "{0} refuses more downloads for now.  Going on in "
++                    "{0} refuses requests for now.  Trying again in "
 +                    "{1:d} seconds.".format(host, wait)
 +                )
 +        return True
@@ -190,7 +196,7 @@ index d36e856..5daa3f1 100644
      def add_url(
          self,
          url,
-@@ -289,6 +387,12 @@ class CurlTransportEngine(TransportEngine):
+@@ -289,6 +391,12 @@ class CurlTransportEngine(TransportEngine):
  
              respcode = h.getinfo(pycurl.RESPONSE_CODE)
  
@@ -203,7 +209,7 @@ index d36e856..5daa3f1 100644
              # If we were cancelled, raise an API error.
              # Otherwise fall through to transport's exception
              # generation.
-@@ -686,8 +790,15 @@ class CurlTransportEngine(TransportEngine):
+@@ -686,8 +794,15 @@ class CurlTransportEngine(TransportEngine):
                  # Convert from milliseconds to seconds.
                  timeout = timeout / 1000.0
  
@@ -219,7 +225,7 @@ index d36e856..5daa3f1 100644
  
          # If object deletion has given the transport engine orphaned
          # requests to purge, do this first, in case the cleanup yields
-@@ -696,11 +807,7 @@ class CurlTransportEngine(TransportEngine):
+@@ -696,11 +811,7 @@ class CurlTransportEngine(TransportEngine):
              url, uuid = self.__orphans.pop()
              self.remove_request(url, uuid)
  
@@ -232,7 +238,7 @@ index d36e856..5daa3f1 100644
  
          self.__call_perform()
  
-@@ -962,6 +1069,7 @@ class CurlTransportEngine(TransportEngine):
+@@ -962,6 +1073,7 @@ class CurlTransportEngine(TransportEngine):
          hdl.setopt(pycurl.URL, treq.url.encode("ascii", "ignore"))
          hdl.url = treq.url
          hdl.uuid = treq.uuid
@@ -240,7 +246,7 @@ index d36e856..5daa3f1 100644
          hdl.starttime = time.time()
          # The repourl is the url stem that identifies the
          # repository. This is useful to have around for coalescing
-@@ -1157,6 +1265,7 @@ class CurlTransportEngine(TransportEngine):
+@@ -1157,6 +1269,7 @@ class CurlTransportEngine(TransportEngine):
          hdl.filepath = None
          hdl.fileprog = None
          hdl.uuid = None
@@ -248,7 +254,7 @@ index d36e856..5daa3f1 100644
          hdl.filetime = -1
          hdl.starttime = -1
  
-@@ -1299,6 +1408,8 @@ class TransportRequest(object):
+@@ -1299,6 +1412,8 @@ class TransportRequest(object):
          self.proxy = proxy
          self.runtime_proxy = runtime_proxy
          self.system = system
@@ -257,3 +263,20 @@ index d36e856..5daa3f1 100644
  
  
  # Vim hints
+diff --git a/src/modules/client/transport/repo.py b/src/modules/client/transport/repo.py
+index d0cefd9..e209f2b 100644
+--- a/src/modules/client/transport/repo.py
++++ b/src/modules/client/transport/repo.py
+@@ -857,9 +857,11 @@ class HTTPRepo(TransportRepo):
+         Returns a fileobject. If server returns 401 (Unauthorized)
+         check for presence of X-IPkg-Error header and decode."""
+ 
++        # The headers arrive even if the request fails, and the engine only
++        # repeats a refused request whose caller doesn't want the body.
+         requesturl = self.__get_request_url("versions/0/")
+         fobj = self._fetch_url(
+-            requesturl, header, ccancel=ccancel, failonerror=False
++            requesturl, header, ccancel=ccancel, failonerror=True
+         )
+ 
+         try:
