@@ -26,7 +26,7 @@ UNUSED = re.compile(r'''.*\.a$ | (?!.*(licen|copying|copyright|authors|notice|py
 HERE = os.path.dirname(os.path.abspath(__file__))
 SYSTEM_DIRS = {'opt', 'etc', 'usr', 'var', 'lib', 'opt/local'}   # and all that the base system has, see main()
 CACHE = 'desktop/desktop-cache'                    # our service that rebuilds icon, font and schema lists
-CACHED = re.compile(r'opt/(opensun|local)/(share/(glib-2\.0/schemas|mime/packages|applications|icons|fonts|gconf/schemas)|lib/(gio/modules|gdk-pixbuf-2\.0|gtk-2\.0))/')
+CACHED = re.compile(r'opt/(opensun|local)/(share/(glib-2\.0/schemas|mime/packages|applications|icons|fonts|gconf/schemas|gnome-panel2|voltos-gnome2)|lib/(gio/modules|gdk-pixbuf-2\.0|gtk-2\.0))/')
 
 # Wait for a person's review whatever SunPort says: they run as root or act for it.
 REVIEW = {'dbus-daemon': 'setuid helper', 'polkit': 'setuid helpers', 'cups-pk-helper': 'changes printers as root'}

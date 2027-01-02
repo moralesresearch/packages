@@ -10,6 +10,13 @@ bad() { echo "WRONG: $*"; n=$((n + 1)); }
 py=$(sed -n '1s/^#!\([^ ]*\).*/\1/p' /usr/bin/pkg)
 rm -rf $d; mkdir -p $d/fb; cp "$here/lock-test.py" "$here/weather-test.py" $d/; chmod 755 $d; chmod 644 $d/*.py
 
+# The bus that runs is still OmniOS's: change to ours, as the next start of the
+# system would.
+bus=svc:/system/dbus:default
+svcadm disable -s svc:/system/polkit; svcadm disable -s $bus; svcadm refresh $bus; svcadm enable -s $bus; svcadm enable -s svc:/system/polkit
+svcs $bus polkit; svcprop -p start/exec $bus; pgrep -fl dbus-daemon
+[ -s /var/lib/dbus/machine-id ] || { bad "our message bus does not start"; tail -20 "$(svcs -L $bus)"; }
+
 # There is no real screen here, so the session never counts as the active one,
 # and policy only lets that one do these things.
 rule=/etc/polkit-1/rules.d/00-session-test.rules
@@ -40,7 +47,7 @@ set_zone() {   # as joe
 }
 dir=/usr/share/lib/zoneinfo
 set_zone $dir/Europe/Berlin | head -3
-[ "$(zone)" = Europe/Berlin ] || bad "the time zone is still $(zone)"
+[ "$(zone)" = Europe/Berlin ] || { bad "the time zone is still $(zone)"; svcs -xv polkit; tail -5 /var/adm/messages; }
 [ "$(mode)" = "$had" ] || bad "/etc/default/init was '$had' and is '$(mode)'"
 [ -L /etc/TIMEZONE ] || bad "/etc/TIMEZONE is no longer a link"
 [ "$(env -i /usr/bin/date +%Z)" = CET ] || [ "$(env -i /usr/bin/date +%Z)" = CEST ] || bad "date says $(env -i /usr/bin/date)"
@@ -62,7 +69,8 @@ eval "\$(dbus-launch --sh-syntax)"
 ck() { dbus-send --system --print-reply --dest=org.freedesktop.ConsoleKit /org/freedesktop/ConsoleKit/Manager org.freedesktop.ConsoleKit.Manager.\$1 2>&1 | tail -1; }
 gio monitor -n /etc/default/init >$d/monitor 2>&1 & m=\$!       # how the panel's clock hears of a new time zone
 echo "session: \$(ck GetCurrentSession)"; echo "power off: \$(ck CanPowerOff)"; echo "restart: \$(ck CanReboot)"
-gnome-session >/var/tmp/joe/session.log 2>&1 & s=\$!
+echo "panels: \$(gconftool-2 --get /apps/panel/general/toplevel_id_list)"; echo "theme: \$(gconftool-2 --get /desktop/gnome/interface/gtk_theme)"
+$P/lib/voltos-gnome2/gnome2-session >/var/tmp/joe/session.log 2>&1 & s=\$!
 gs() { dbus-send --session --print-reply --dest=org.gnome.SessionManager /org/gnome/SessionManager org.gnome.SessionManager.\$1 2>&1 | tail -1; }
 sleep 25; echo "menu: \$(gs CanShutdown)"
 touch $d/picture-desktop; sleep 3
@@ -81,6 +89,7 @@ su joe -c "TZ=Europe/Berlin DISPLAY=:99 ck-launch-session bash $d/session" 2>&1 
 sleep 3; kill $x
 [ "$(zone)" = Asia/Tokyo ] || bad "the time zone did not change during the session: $(zone)"
 cat $d/monitor; grep -qE ': (changed|changes done|created|deleted)$' $d/monitor || bad "programs do not hear of a new time zone"
+grep -q '^panels: \[..*\]$' $d/log && grep -q '^theme: nimbus$' $d/log || bad "the desktop starts without its panels or its look"
 grep -q '^session: *object path "/org/freedesktop/ConsoleKit/Session' $d/log || bad "no session"
 grep -q '^power off: *string "yes"' $d/log && grep -q '^restart: *string "yes"' $d/log || bad "ConsoleKit would not turn the computer off or restart it"
 grep -q '^menu: *boolean true' $d/log || bad "the menu has no Shut Down"
@@ -90,7 +99,7 @@ grep -q '^menu: *boolean true' $d/log || bad "the menu has no Shut Down"
 report=$(curl -sS -m 30 'https://aviationweather.gov/api/data/metar?ids=KAUS&format=raw'); echo "service: $report"
 weather=
 for i in 1 2 3; do
-    case $weather in valid*) ;; *) weather=$(su joe -c "$py $d/weather-test.py KAUS"); echo "weather: $weather" ;; esac
+    case $weather in valid*) ;; *) weather=$(su joe -c "HOME=/var/tmp/joe $py $d/weather-test.py KAUS"); echo "weather: $weather" ;; esac
 done
 case $report in *KAUS*) case $weather in valid*) ;; *) bad "no weather" ;; esac ;; *) echo "the weather service does not answer, not checked" ;; esac
 
