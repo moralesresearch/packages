@@ -145,6 +145,8 @@ if os.fork() == 0:
 if os.wait()[1] == 0:
     print("LOGIN FOLDER PASSED")
 PY
+say "the document viewer"
+bash ips/viewer-test.sh
 say "the lock screen"
 bash ips/lock-test.sh $R/locked.xwd
 say "requests the client made"
