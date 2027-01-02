@@ -15,17 +15,22 @@ rm -rf $d; mkdir -p $d/fb; cp "$here/lock-test.py" "$here/weather-test.py" $d/; 
 rule=/etc/polkit-1/rules.d/00-session-test.rules
 cat > $rule <<'J'
 polkit.addRule(function(action, subject) {
-    if (subject.user == "joe" && (action.id.indexOf("org.freedesktop.consolekit.system.stop") == 0 ||
+    if (subject.user == "joe" && (action.id.indexOf("org.freedesktop.consolekit.system.") == 0 ||
         action.id == "org.gnome.settingsdaemon.datetimemechanism.settimezone"))
         return polkit.Result.YES;
 });
 J
 chmod 644 $rule; sleep 3
-# What ConsoleKit runs to turn the computer off, which would end the test.
-stop=$L/lib/ConsoleKit/scripts/ck-system-stop
-[ -f $stop ] || { bad "$stop is missing"; find $L -name 'ck-system*'; }
-grep -q 'init 5' $stop || bad "ConsoleKit turns the computer off in another way now"
-cp -p $stop $d/stop.orig; printf '#!/bin/sh\ndate > %s/off\n' $d > $stop
+# What ConsoleKit runs to turn the computer off or restart it, which would end
+# the test: put notes in their place, or stop here if it works differently now.
+scripts=$L/lib/ConsoleKit/scripts
+for t in "stop 5" "restart 6"; do
+    f=$scripts/ck-system-${t% *}
+    if ! grep -q "init ${t#* }" $f; then
+        echo "WRONG: $f is missing or works differently"; find $L -name 'ck-system*'; rm -f $rule; exit 1
+    fi
+    cp -p $f $d/${t% *}.orig; printf '#!/bin/sh\ndate > %s/%s\n' $d ${t% *} > $f
+done
 
 zone() { sed -n 's/^TZ=//p' /etc/default/init; }
 mode() { ls -lL /etc/default/init | awk '{print $1, $3, $4}'; }
@@ -44,7 +49,7 @@ mkdir -p "$d/x
 LD_PRELOAD=" && cp $dir/UTC "$d/x
 LD_PRELOAD=/evil"; chmod -R a+rX $d
 for z in "$dir/../../../../../var/tmp/session/x
-LD_PRELOAD=/evil" $dir/../zoneinfo/UTC $dir/Nowhere $d/stop.orig; do
+LD_PRELOAD=/evil" $dir/../zoneinfo/UTC $dir/Nowhere $d/stop.orig $dir//Europe/Paris; do
     set_zone "$z" | grep -q Error || bad "the time zone '$z' was taken"
 done
 [ "$(zone)" = Europe/Berlin ] && ! grep -q evil /etc/default/init || { bad "/etc/default/init:"; cat /etc/default/init; }
@@ -55,6 +60,7 @@ cat > $d/session <<S
 export PATH=$P/bin:$L/bin:/usr/bin:/usr/sbin DISPLAY=:99 HOME=/var/tmp/joe XDG_DATA_DIRS=$P/share:$L/share NO_AT_BRIDGE=1
 eval "\$(dbus-launch --sh-syntax)"
 ck() { dbus-send --system --print-reply --dest=org.freedesktop.ConsoleKit /org/freedesktop/ConsoleKit/Manager org.freedesktop.ConsoleKit.Manager.\$1 2>&1 | tail -1; }
+gio monitor -f /etc/default/init >$d/monitor 2>&1 & m=\$!       # how the panel's clock hears of a new time zone
 echo "session: \$(ck GetCurrentSession)"; echo "power off: \$(ck CanPowerOff)"; echo "restart: \$(ck CanReboot)"
 gnome-session >/var/tmp/joe/session.log 2>&1 & s=\$!
 gs() { dbus-send --session --print-reply --dest=org.gnome.SessionManager /org/gnome/SessionManager org.gnome.SessionManager.\$1 2>&1 | tail -1; }
@@ -62,9 +68,9 @@ sleep 25; echo "menu: \$(gs CanShutdown)"
 touch $d/picture-desktop; sleep 3
 ( gs Shutdown & ) ; sleep 6; touch $d/picture-dialog; sleep 3
 $py $d/lock-test.py ''
-for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do kill -0 \$s 2>/dev/null && [ ! -e $d/off ] || break; sleep 1; done
+for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do kill -0 \$s 2>/dev/null && [ ! -e $d/stop ] || break; sleep 1; done
 grep -iE 'consolekit|logind|stop|critical' /var/tmp/joe/session.log | tail -20
-kill \$s \$DBUS_SESSION_BUS_PID 2>/dev/null
+kill \$m \$s \$DBUS_SESSION_BUS_PID 2>/dev/null
 S
 chmod 777 $d                                   # for the two notes that ask for a picture
 ( for p in desktop:$1 dialog:$2; do
@@ -73,16 +79,21 @@ chmod 777 $d                                   # for the two notes that ask for 
 ( sleep 20; set_zone $dir/Asia/Tokyo >/dev/null ) &
 su joe -c "TZ=Europe/Berlin DISPLAY=:99 ck-launch-session bash $d/session" 2>&1 | tee $d/log
 sleep 3; kill $x
+[ "$(zone)" = Asia/Tokyo ] || bad "the time zone did not change during the session: $(zone)"
+cat $d/monitor; grep -q init $d/monitor || bad "programs do not hear of a new time zone"
 grep -q '^session: *object path "/org/freedesktop/ConsoleKit/Session' $d/log || bad "no session"
 grep -q '^power off: *string "yes"' $d/log && grep -q '^restart: *string "yes"' $d/log || bad "ConsoleKit would not turn the computer off or restart it"
 grep -q '^menu: *boolean true' $d/log || bad "the menu has no Shut Down"
-[ -e $d/off ] || bad "Shut Down did not turn the computer off"
+[ -e $d/stop ] || bad "Shut Down did not turn the computer off"
 
 # The service itself can be down; then there is nothing to compare with.
 report=$(curl -sS -m 30 'https://aviationweather.gov/api/data/metar?ids=KAUS&format=raw'); echo "service: $report"
-weather=$(su joe -c "$py $d/weather-test.py KAUS"); echo "weather: $weather"
+weather=
+for i in 1 2 3; do
+    case $weather in valid*) ;; *) weather=$(su joe -c "$py $d/weather-test.py KAUS"); echo "weather: $weather" ;; esac
+done
 case $report in *KAUS*) case $weather in valid*) ;; *) bad "no weather" ;; esac ;; *) echo "the weather service does not answer, not checked" ;; esac
 
-cp -p $d/stop.orig $stop; rm -f $rule
+cp -p $d/stop.orig $scripts/ck-system-stop; cp -p $d/restart.orig $scripts/ck-system-restart; rm -f $rule
 set_zone $dir/UTC >/dev/null; sed "s|^TZ=.*|TZ=$was|" /etc/default/init > $d/init && cat $d/init > /etc/default/init
 [ $n = 0 ] && echo "SESSION PASSED"

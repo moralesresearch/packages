@@ -22,8 +22,10 @@ loop = P(G.g_main_loop_new(None, 0))
 @ctypes.CFUNCTYPE(None, P, P)
 def done(info, _):
     i = P(info)
-    if W.weather_info_is_valid(i):
-        print('valid', *(f(i).decode() for f in (W.weather_info_get_temp, W.weather_info_get_sky, W.weather_info_get_update)), flush=True)
+    temperature, sky, time = (f(i).decode() for f in (W.weather_info_get_temp, W.weather_info_get_sky, W.weather_info_get_update))
+    if W.weather_info_is_valid(i):       # true for any line that names the airport
+        good = any(c.isdigit() for c in temperature) and any(c.isdigit() for c in time)
+        print('valid' if good else 'unreadable', temperature, sky, time, flush=True)
     else:
         print('nothing; network error:', W.weather_info_network_error(i), flush=True)
     G.g_main_loop_quit(loop)
