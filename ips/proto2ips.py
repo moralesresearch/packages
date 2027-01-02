@@ -15,7 +15,14 @@ from concurrent.futures import ThreadPoolExecutor
 
 PUB = 'opensun-os'
 LOCAL = '/opt/local/'
-REPACK = '1'                                       # raise it to publish everything again, changed by this program
+REPACK = '2'                                       # raise it to publish pkgsrc's packages again, changed by this program
+# What a library's users don't need: manuals, files for compiling and linking, Python's own tests, rare
+# terminals. Two thirds of all files, and each file is a request to the server when a package is installed.
+UNUSED = re.compile(r'''.*\.a$ | (?!.*(licen|copying|copyright|authors|notice|pyconfig\.h$|perlgpl|perlartistic|perldiag))(
+    (share/)?(info|doc|gtk-doc)/ | share/(gir-1\.0|vala|aclocal|cmake[^/]*)/ | include/ | (lib|share)/(pkgconfig|cmake)/ |
+    lib/python[\d.]+/(.*/)?(tests?|idle_test|idlelib|turtledemo)/ | bin/idle | .*\.opt-[12]\.pyc$ | lib/perl5/.*\.pod$ |
+    share/(lib/)?terminfo/.*/(?!(xterm|vt[1-5]|linux|screen|tmux|rxvt|ansi|dumb|sun|gnome|vte|konsole|putty|alacritty|kitty|foot|st-|nsterm|
+        dtterm|cygwin|iterm|eterm|cons25)[^/]*$)) | (share/|lib/perl5/)?man/(?!.*(perlgpl|perlartistic|copyright|licen[cs]e))''', re.X | re.I)
 HERE = os.path.dirname(os.path.abspath(__file__))
 SYSTEM_DIRS = {'opt', 'etc', 'usr', 'var', 'lib', 'opt/local'}   # and all that the base system has, see main()
 CACHE = 'desktop/desktop-cache'                    # our service that rebuilds icon, font and schema lists
@@ -74,7 +81,7 @@ class Package:
         self.ours = not name.startswith('pkgsrc/')
         acts = f"{HERE}/actions/{name.split('/')[-1]}.p5m"
         self.acts = acts if self.ours and os.path.exists(acts) else None
-        self.key = hashlib.sha256((REPACK + key + (open(acts).read() if self.acts else '')).encode()).hexdigest()[:16]
+        self.key = hashlib.sha256((('1' if self.ours else REPACK) + key + (open(acts).read() if self.acts else '')).encode()).hexdigest()[:16]
         self.attrs.append(('org.opensun-os.build', self.key))
 
     def number(self, have):
@@ -311,8 +318,8 @@ def main():
         tree = f'{a.work}/tree/pkgsrc-{name}'
         os.makedirs(tree)
         files = [f[1:] for f in run('pkg_info', '-qL', full).splitlines() if f.startswith('/') and os.path.lexists(f)]
-        files = [f for f in files if not f.endswith('.a')]   # a third of the size, and only for static linking
-        extra = [f for f in made_by_scripts(full) if f not in files]
+        files = [f for f in files if not UNUSED.match(f[len(LOCAL) - 1:] if f.startswith(LOCAL[1:]) else f)]
+        extra = [f for f in made_by_scripts(full) if f not in files and not UNUSED.match(f[len(LOCAL) - 1:])]
         conf += len(extra); files += extra
         if files:                                  # none in a meta package
             with open(a.work + '/list', 'w') as f:

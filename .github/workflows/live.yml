@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: CDDL-1.0
+# Copyright 2026 Abdon Morales
+#
+# Installs from the published site without publishing anything.
+name: Live site
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - run: |
+          git clone -q "https://github.com/$GITHUB_REPOSITORY" .
+          git fetch -q origin "$GITHUB_REF" && git checkout -q "$GITHUB_SHA"
+      - uses: vmactions/omnios-vm@aeee92416495d9685b2997d954f6b063ae5b832d
+        with:
+          usesh: true
+          mem: 6144
+          run: bash ips/live-test.sh https://moralesresearch.github.io/packages/ desktop/gcalctool2 test/repository-check 2>&1 | tee live.log; tail -1 live.log | grep -q 'ALL PASSED'

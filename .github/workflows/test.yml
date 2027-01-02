@@ -57,16 +57,30 @@ jobs:
               and ($from == "" or (.head_branch == "main" and .event != "pull_request")))][0].id // empty')
           [ -n "$id" ] || { echo "::error::No finished build to publish yet"; exit 1; }
           echo "run=$id" | tee -a "$GITHUB_OUTPUT"
-      # The test starts an empty repository only if the site was never published.
+      # What the site has now comes from the run that published it: GitHub Pages
+      # refuses a client that asks for all the files. The test starts an empty
+      # repository only if the site was never published.
       - name: Was the site published before?
+        id: site
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
           ids=$(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=github-pages&per_page=100" --jq '.[].id')   # stops here on an error
           for d in $ids; do
-            gh api "repos/$GITHUB_REPOSITORY/deployments/$d/statuses" --jq '.[].state' > states
-            grep -q '^success' states && { echo yes; exit 0; }
+            gh api "repos/$GITHUB_REPOSITORY/deployments/$d/statuses" --jq '.[] | select(.state == "success") | .log_url' > urls
+            run=$(sed -nE '1s#.*/actions/runs/([0-9]+).*#\1#p' urls)
+            [ -s urls ] || continue
+            [ -n "$run" ] || { echo "::error::Cannot tell which run made deployment $d"; exit 1; }
+            echo "run=$run" | tee -a "$GITHUB_OUTPUT"; exit 0
           done
           touch first-deployment; echo no
+      - if: steps.site.outputs.run
+        continue-on-error: true              # GitHub keeps it 90 days; then the test asks the site itself
+        uses: actions/download-artifact@v4
+        with:
+          name: ips-test
+          path: published
+          run-id: ${{ steps.site.outputs.run }}
+          github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
         with:
           name: packages
@@ -97,7 +111,7 @@ jobs:
           name: ips-test
           path: results/
       - if: always()
-        run: grep '^PROGRAM RUNS' results/test.log && grep '^WHOLE DESKTOP PASSED' results/test.log
+        run: grep '^PROGRAM RUNS' results/test.log && grep '^WHOLE DESKTOP PASSED' results/test.log && grep '^LOGIN FOLDER PASSED' results/test.log && grep '^LOCK SCREEN PASSED' results/test.log
 
   # The same from the real GitHub Pages site: install the first version, then
   # update once the second has been deployed.

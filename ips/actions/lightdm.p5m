@@ -5,7 +5,9 @@
 group groupname=lightdm gid=54
 user username=lightdm uid=54 group=lightdm gcos-field="Login screen" home-dir=/var/lib/lightdm login-shell=/usr/bin/false ftpuser=false password=*LK*
 dir path=var/lib/lightdm owner=lightdm group=lightdm mode=0750
-dir path=var/lib/lightdm-data owner=lightdm group=lightdm mode=1770
+# LightDM makes each user's folder in here as root and gives it away, so the
+# login screen's own account must not be able to write here (CVE-2026-129246).
+dir path=var/lib/lightdm-data owner=root group=root mode=0711
 dir path=var/log/lightdm owner=root group=sys mode=0755
 dir path=var/cache/lightdm owner=root group=sys mode=0755
 set-attributes path=etc/lightdm/keys.conf mode=0600

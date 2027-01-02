@@ -35,17 +35,25 @@ file opt/opensun/share/repository-check path=opt/opensun/share/repository-check 
 P
 }
 serve() { (cd $1 && exec "$PY" -m http.server $2 >"$top/$R/http-$2.log" 2>&1) & server=$!; sleep 3; }
-n=$(cat run-number); live=https://moralesresearch.github.io/packages/
+n=$(cat run-number)
 
 say "what may be published: nothing that waits for review"
 # Starting from nothing by mistake would give clients old package numbers again.
-code=$(/usr/bin/curl --retry 5 --retry-all-errors -sS -o /dev/null -w '%{http_code}' ${live}versions/0/)
-echo "the site answers $code"
-if [ "$code" = 200 ]; then                   # add to what it has now
-    pkgrepo create $W/pub && pkgrepo -s $W/pub set publisher/prefix=opensun-os &&
-        pkgrecv -s $live -d $W/pub -m latest '*' > $W/recv.log 2>&1 || { tail -5 $W/recv.log; die "getting the published packages"; }
-    pkgrepo -s $W/pub info
-elif [ "$code" != 404 ] || [ ! -e first-deployment ]; then die "cannot read the published packages"
+if [ ! -e first-deployment ]; then           # add to what the site has now
+    from=https://moralesresearch.github.io/packages/ server=
+    if [ -e published/site2.tar.gz ]; then
+        mkdir $W/now && gtar xzf published/site2.tar.gz -C $W/now || die "unpacking the published packages"
+        serve $W/now 8001; from=http://127.0.0.1:8001/
+    fi
+    echo "published packages from $from"
+    pkgrepo create $W/pub && pkgrepo -s $W/pub set publisher/prefix=opensun-os || die pub
+    # GitHub Pages stops a client for five minutes after about 3000 files.
+    for i in $(seq 40); do
+        pkgrecv -s $from -d $W/pub -c $W/recv-cache -m latest '*' > $W/recv.log 2>&1 && break
+        tail -3 $W/recv.log; [ $i = 40 ] || [ "$server" ] && die "getting the published packages"
+        sleep 310
+    done
+    [ "$server" ] && kill $server; rm -rf $W/now $W/recv-cache published; pkgrepo -s $W/pub info
 fi
 "$PY" ips/proto2ips.py --repo $W/pub --work $W/w1 -- $builds > $R/publish.log 2>&1; rc=$?
 grep -v "^  pkgsrc/" $R/publish.log; [ $rc = 0 ] || die "publishable packages"
@@ -121,6 +129,24 @@ echo "libraries that programs do not find:"
 find /opt/opensun -type f \( -perm -u+x -o -name '*.so*' \) -print | xargs -P 4 -n 25 bash -c '
     for f; do ldd "$f" 2>/dev/null | awk -v f="$f" "/not found/ {print \"  \" f \": \" \$1}"; done' _ | sort -u | head -60
 bash ips/run-shot.sh $R/nautilus.xwd nautilus --no-desktop && [ $all = 0 ] && echo "WHOLE DESKTOP PASSED"
+say "the login screen's folder for users"
+# Root makes and gives away folders in here: its own account may not write to it.
+$PY - <<'PY'
+import os, pwd
+u = pwd.getpwnam("lightdm")
+if os.fork() == 0:
+    os.setgroups([]); os.setgid(u.pw_gid); os.setuid(u.pw_uid)
+    os.stat("/var/lib/lightdm-data/.")
+    try:
+        os.mkdir("/var/lib/lightdm-data/test")
+    except PermissionError:
+        os._exit(0)
+    os._exit(1)
+if os.wait()[1] == 0:
+    print("LOGIN FOLDER PASSED")
+PY
+say "the lock screen"
+bash ips/lock-test.sh $R/locked.xwd
 say "requests the client made"
 sed -E 's/.*"(GET|POST|HEAD) ([^ ]*) .*" ([0-9]+).*/\1 \2 \3/; s#/(file/1)/[0-9a-f]+#/\1/HASH#; s#/manifest/0/.* #/manifest/0/NAME #' $R/http-8000.log | sort | uniq -c | sort -rn | head -20
 echo DONE
