@@ -1,0 +1,67 @@
+Keep libraries and memory below 2^47 on illumos.
+
+Written for OpenSun OS. Without it Firefox stops when it makes its first
+JavaScript function: the address of a C++ function in libxul.so, 0xfffffc7f...,
+looks like a marked value to SpiderMonkey. See LowAddresses.h. plugin-container
+is left alone: it has libxul.so mapped before main(), and runs no JavaScript.
+--- a/browser/app/nsBrowserApp.cpp
++++ b/browser/app/nsBrowserApp.cpp
+@@ -12,6 +12,7 @@
+ #include "mozilla/RuntimeExceptionModule.h"
+ #include "mozilla/ScopeExit.h"
+ #include "BrowserDefines.h"
++#include "LowAddresses.h"
+ #if defined(XP_WIN)
+ #  include <windows.h>
+ #  include <stdlib.h>
+@@ -338,6 +339,7 @@
+ #endif
+ 
+ int main(int argc, char* argv[], char* envp[]) {
++  use_low_addresses();
+ #if defined(XP_UNIX)
+   ReserveDefaultFileDescriptors();
+ #endif
+--- a/browser/app/LowAddresses.h
++++ b/browser/app/LowAddresses.h
+@@ -0,0 +1,40 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++/*
++ * SpiderMonkey keeps its type marks in the top 17 bits of a 64-bit value and
++ * needs every address that it stores there to be below 2^47 (Mozilla bug
++ * 577056). illumos gives mmap() and libraries the highest free addresses,
++ * 0xfffffc7f..., which then look like marked values. This takes what is free
++ * above 2^47, without memory behind it, so that all later mappings, libxul.so
++ * the first of them, land below. To be called at the start of main().
++ */
++#ifndef OPENSUN_LOW_ADDRESSES_H
++#define OPENSUN_LOW_ADDRESSES_H
++#if defined(__sun) && defined(__x86_64__)
++#include <stdint.h>
++#include <sys/mman.h>
++
++static inline void use_low_addresses(void)
++{
++	size_t size;
++
++	for (size = (size_t)1 << 46; size >= 4096; size >>= 1) {
++		for (;;) {
++			void *p = mmap(0, size, PROT_NONE,
++			    MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
++
++			if (p == MAP_FAILED)
++				break;
++			if (((uintptr_t)p >> 47) == 0) {
++				(void) munmap((char *)p, size);
++				break;
++			}
++		}
++	}
++}
++#else
++#define use_low_addresses() ((void)0)
++#endif
++#endif

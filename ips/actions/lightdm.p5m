@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: CDDL-1.0
 # Copyright 2026 Abdon Morales
-group groupname=lightdm
-user username=lightdm group=lightdm gcos-field="Login screen" home-dir=/var/lib/lightdm login-shell=/usr/bin/false ftpuser=false password=*LK*
+# Fixed numbers, those of OpenIndiana where it has them: while a new system is
+# being installed pkg cannot look up a name that is not in /etc/passwd yet.
+group groupname=lightdm gid=54
+user username=lightdm uid=54 group=lightdm gcos-field="Login screen" home-dir=/var/lib/lightdm login-shell=/usr/bin/false ftpuser=false password=*LK*
 dir path=var/lib/lightdm owner=lightdm group=lightdm mode=0750
 # LightDM makes each user's folder in here as root and gives it away, so the
 # login screen's own account must not be able to write here (CVE-2026-129246).

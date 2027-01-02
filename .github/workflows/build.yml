@@ -8,9 +8,9 @@ name: Build
 on:
   push:
     branches: [main]
-    paths: ['recipes/**', 'build-list.txt', '.github/workflows/build.yml']
+    paths: ['recipes/**', '!recipes/firefox/**', 'build-list.txt', '.github/workflows/build.yml']
   pull_request:
-    paths: ['recipes/**', 'build-list.txt', '.github/workflows/build.yml']
+    paths: ['recipes/**', '!recipes/firefox/**', 'build-list.txt', '.github/workflows/build.yml']
   workflow_dispatch:
     inputs:
       clean:
