@@ -60,7 +60,7 @@ cat > $d/session <<S
 export PATH=$P/bin:$L/bin:/usr/bin:/usr/sbin DISPLAY=:99 HOME=/var/tmp/joe XDG_DATA_DIRS=$P/share:$L/share NO_AT_BRIDGE=1
 eval "\$(dbus-launch --sh-syntax)"
 ck() { dbus-send --system --print-reply --dest=org.freedesktop.ConsoleKit /org/freedesktop/ConsoleKit/Manager org.freedesktop.ConsoleKit.Manager.\$1 2>&1 | tail -1; }
-gio monitor -f /etc/default/init >$d/monitor 2>&1 & m=\$!       # how the panel's clock hears of a new time zone
+gio monitor -n /etc/default/init >$d/monitor 2>&1 & m=\$!       # how the panel's clock hears of a new time zone
 echo "session: \$(ck GetCurrentSession)"; echo "power off: \$(ck CanPowerOff)"; echo "restart: \$(ck CanReboot)"
 gnome-session >/var/tmp/joe/session.log 2>&1 & s=\$!
 gs() { dbus-send --session --print-reply --dest=org.gnome.SessionManager /org/gnome/SessionManager org.gnome.SessionManager.\$1 2>&1 | tail -1; }
@@ -80,7 +80,7 @@ chmod 777 $d                                   # for the two notes that ask for 
 su joe -c "TZ=Europe/Berlin DISPLAY=:99 ck-launch-session bash $d/session" 2>&1 | tee $d/log
 sleep 3; kill $x
 [ "$(zone)" = Asia/Tokyo ] || bad "the time zone did not change during the session: $(zone)"
-cat $d/monitor; grep -q init $d/monitor || bad "programs do not hear of a new time zone"
+cat $d/monitor; grep -qE ': (changed|changes done|created|deleted)$' $d/monitor || bad "programs do not hear of a new time zone"
 grep -q '^session: *object path "/org/freedesktop/ConsoleKit/Session' $d/log || bad "no session"
 grep -q '^power off: *string "yes"' $d/log && grep -q '^restart: *string "yes"' $d/log || bad "ConsoleKit would not turn the computer off or restart it"
 grep -q '^menu: *boolean true' $d/log || bad "the menu has no Shut Down"
