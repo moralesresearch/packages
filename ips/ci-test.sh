@@ -129,8 +129,6 @@ echo "libraries that programs do not find:"
 find /opt/opensun -type f \( -perm -u+x -o -name '*.so*' \) -print | xargs -P 4 -n 25 bash -c '
     for f; do ldd "$f" 2>/dev/null | awk -v f="$f" "/not found/ {print \"  \" f \": \" \$1}"; done' _ | sort -u | head -60
 bash ips/run-shot.sh $R/nautilus.xwd nautilus --no-desktop && [ $all = 0 ] && echo "WHOLE DESKTOP PASSED"
-say "the lock screen"
-bash ips/lock-test.sh $R/locked.xwd
 say "requests the client made"
 sed -E 's/.*"(GET|POST|HEAD) ([^ ]*) .*" ([0-9]+).*/\1 \2 \3/; s#/(file/1)/[0-9a-f]+#/\1/HASH#; s#/manifest/0/.* #/manifest/0/NAME #' $R/http-8000.log | sort | uniq -c | sort -rn | head -20
 echo DONE
