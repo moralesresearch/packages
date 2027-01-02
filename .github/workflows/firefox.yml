@@ -1,0 +1,82 @@
+# SPDX-License-Identifier: CDDL-1.0
+# Copyright 2026 Abdon Morales
+#
+# Builds Firefox on illumos with SunPort and starts it on a virtual screen. On
+# its own, because it takes about three hours. Not published yet: the IPS
+# workflow takes its packages from build.yml.
+name: Firefox
+
+on:
+  push:
+    branches: [main]
+    paths: ['recipes/firefox/**', 'tests/firefox/**', '.github/workflows/firefox.yml']
+  pull_request:
+    paths: ['recipes/firefox/**', 'tests/firefox/**', '.github/workflows/firefox.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: firefox-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SUNPORT: 9c61ccb5b4316fae1e64d02b11b9e2712fd937143b49780b595b31360a79ad38   # moralesresearch/SunPort
+  RECIPES: 0b7cb51365fb602fca74446d3500af5add75becd   # abdonmorales/voltos
+
+jobs:
+  firefox:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    steps:
+      # Plain git: actions/checkout@v4 cannot fetch SHA-256 repositories.
+      - name: Get the sources
+        run: |
+          git clone -q "https://github.com/$GITHUB_REPOSITORY" .
+          git fetch -q origin "$GITHUB_REF" && git checkout -q "$GITHUB_SHA"
+          git clone -q https://github.com/moralesresearch/SunPort sunport && git -C sunport checkout -q "$SUNPORT"
+          git clone -q https://github.com/abdonmorales/voltos && git -C voltos checkout -q "$RECIPES"
+          # One try: a second would pass the job's time limit, and lose the logs.
+          sed -i 's/^MAX_ATTEMPTS = .*/MAX_ATTEMPTS = 1/' sunport/sunport.py; grep -q '^MAX_ATTEMPTS = 1$' sunport/sunport.py
+          # SunPort runs after.sh when the packages are built and installed.
+          printf '#!/bin/bash\nmkdir -p results/firefox\ntimeout -k 30 1800 bash ../tests/firefox/start.sh results/firefox xwd2png.py ../voltos\necho "$?" > results/firefox/status\n' > sunport/after.sh
+          chmod 755 sunport/after.sh
+      - uses: actions/cache/restore@v4
+        with:
+          path: sunport/cache
+          key: firefox-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: firefox-
+      # Third-party action (boots OmniOS in QEMU): pinned to a commit.
+      - uses: vmactions/omnios-vm@aeee92416495d9685b2997d954f6b063ae5b832d
+        with:
+          usesh: true
+          mem: 14336
+          run: |
+            SUNPORT_CACHE=1 SUNPORT_BUILD_LIMIT=16000 SUNPORT_OURS=../recipes bash sunport/run-ci.sh firefox
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: sunport/cache
+          key: firefox-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: firefox
+          path: |
+            sunport/cache/
+            sunport/results/
+      - name: Report
+        if: always()
+        run: |
+          cat sunport/results/report.md >> "$GITHUB_STEP_SUMMARY"
+          python3 - <<'P'
+          import json, sys
+          r = json.load(open('sunport/results/results.json'))
+          bad = [p['name'] for p in r if p['status'] in ('failed', 'blocked') or p.get('unresolved')]
+          if bad or not r:
+              print('::error::Not built, or missing a library: ' + ' '.join(bad))
+          test = open('sunport/results/firefox/status').read().strip()
+          if test != '0':
+              print(f'::error::The start test failed ({test})')
+          sys.exit(bool(bad or not r or test != '0'))
+          P

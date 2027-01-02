@@ -11,6 +11,7 @@ system uses that name.
 | Folder | Holds |
 | --- | --- |
 | [`recipes/`](recipes/) | Our patches and recipes; `build-list.txt` names the packages to build |
+| [`tests/`](tests/) | Checks of built programs. Firefox has its own workflow, because it takes about three hours, and is not published yet |
 | [`ips/`](ips/) | Turns built packages into an IPS repository, and that into plain files for GitHub Pages. `actions/` adds the users, folders and file modes a package needs |
 | [`web/`](web/) | The website, made from that repository |
 

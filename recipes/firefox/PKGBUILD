@@ -14,10 +14,17 @@ url="https://www.mozilla.org/firefox/"
 license=('MPL-2.0')
 depends=('gtk3' 'dbus-glib' 'libxt' 'mime-types' 'nss' 'nspr' 'ffmpeg7' 'pixman' 'pulseaudio')
 makedepends=('rust' 'cbindgen' 'clang' 'llvm' 'nodejs' 'nasm' 'python' 'zip' 'unzip' 'm4' 'pkgconf')
-source=("https://ftp.mozilla.org/pub/firefox/releases/$pkgver/source/firefox-$pkgver.source.tar.xz")
-sha256sums=('179f6e2001555ac363f766f7cd1d846799e134b45f27edf870491ad776fd33e9')
+source=("https://ftp.mozilla.org/pub/firefox/releases/$pkgver/source/firefox-$pkgver.source.tar.xz"
+        # From illumos-gate a83824c: OmniOS, where this is built, has no sound.
+        'soundcard.h' 'audio_oss.h')
+sha256sums=('179f6e2001555ac363f766f7cd1d846799e134b45f27edf870491ad776fd33e9'
+            '6f0ef1f358fef1ece632265f60278e4ca21b3e36ad04ed168b68f85d1949a303'
+            '0ba6c8c832115387362ba3a3196470c013d1dc1ce05519c391d056cdac2ce5e5')
 
 build() {
+    install -Dm644 soundcard.h illumos/sys/soundcard.h
+    install -Dm644 audio_oss.h illumos/sys/audio/audio_oss.h
+    CFLAGS+=" -I$PWD/illumos"
     cd "firefox-$pkgver"
     export MOZBUILD_STATE_PATH="$PWD/../mozbuild" MACH_BUILD_PYTHON_NATIVE_PACKAGE_SOURCE=none
     export MOZCONFIG="$PWD/mozconfig" CXXFLAGS+=" -Wno-invalid-offsetof -fpermissive" CFLAGS+=" -D__int8_t_defined"
@@ -53,6 +60,7 @@ if new not in s:
     json.dump(c, open(d + '.cargo-checksum.json', 'w'))
 END
     cat > mozconfig <<END
+mk_add_options MOZ_MAKE_FLAGS="-k"
 ac_add_options --enable-application=browser
 ac_add_options --prefix=/usr
 ac_add_options --host=x86_64-unknown-illumos
@@ -72,6 +80,14 @@ ac_add_options --with-clang-path=/opt/local/bin/clang
 ac_add_options --with-libclang-path=/opt/local/lib
 ac_add_options --without-wasm-sandboxed-libraries
 END
+    # On illumos V8 puts its machine code right behind the heap, which can then
+    # not grow, and node stops. libumem takes its memory from elsewhere.
+    mkdir -p ../node
+    cat > ../node/node <<'END'
+#!/bin/sh
+LD_PRELOAD_64=libumem.so.1 UMEM_OPTIONS=backend=mmap exec /opt/local/bin/node "$@"
+END
+    chmod 755 ../node/node; export NODEJS="$PWD/../node/node"
     # The largest files can run out of memory when four compile at once.
     ./mach build || ./mach build -j2
 }
@@ -79,4 +95,9 @@ END
 package() {
     cd "firefox-$pkgver"
     DESTDIR="$pkgdir" ./mach install
+    # This plugin's libraries are two folders up, and nothing says so.
+    local key=$(echo "$pkgdir"/usr/lib/firefox/gmp-clearkey/*/libclearkey.so) old
+    local _u=usr; local edit=/$_u/bin/elfedit   # the system's, not GNU's; SunPort moves plain /usr
+    old=$($edit -r -o simple -e dyn:runpath "$key")
+    $edit -e "dyn:runpath \$ORIGIN/../..${old:+:$old}" "$key"
 }
