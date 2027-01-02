@@ -129,6 +129,24 @@ echo "libraries that programs do not find:"
 find /opt/opensun -type f \( -perm -u+x -o -name '*.so*' \) -print | xargs -P 4 -n 25 bash -c '
     for f; do ldd "$f" 2>/dev/null | awk -v f="$f" "/not found/ {print \"  \" f \": \" \$1}"; done' _ | sort -u | head -60
 bash ips/run-shot.sh $R/nautilus.xwd nautilus --no-desktop && [ $all = 0 ] && echo "WHOLE DESKTOP PASSED"
+say "the login screen's folder for users"
+# Root makes and gives away folders in here: its own account may not write to it.
+$PY - <<'PY'
+import os, pwd
+u = pwd.getpwnam("lightdm")
+if os.fork() == 0:
+    os.setgroups([]); os.setgid(u.pw_gid); os.setuid(u.pw_uid)
+    os.stat("/var/lib/lightdm-data/.")
+    try:
+        os.mkdir("/var/lib/lightdm-data/test")
+    except PermissionError:
+        os._exit(0)
+    os._exit(1)
+if os.wait()[1] == 0:
+    print("LOGIN FOLDER PASSED")
+PY
+say "the lock screen"
+bash ips/lock-test.sh $R/locked.xwd
 say "requests the client made"
 sed -E 's/.*"(GET|POST|HEAD) ([^ ]*) .*" ([0-9]+).*/\1 \2 \3/; s#/(file/1)/[0-9a-f]+#/\1/HASH#; s#/manifest/0/.* #/manifest/0/NAME #' $R/http-8000.log | sort | uniq -c | sort -rn | head -20
 echo DONE

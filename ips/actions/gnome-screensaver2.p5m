@@ -1,0 +1,3 @@
+# SPDX-License-Identifier: CDDL-1.0
+# Copyright 2027 Abdon Morales
+set-attributes path=opt/opensun/lib/gnome-screensaver/check-password mode=4555
