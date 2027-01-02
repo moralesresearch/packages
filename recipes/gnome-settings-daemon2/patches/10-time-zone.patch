@@ -82,13 +82,20 @@ that only holds their list, and took any name for a zone.
                          return FALSE;
          }
  
-@@ -924,6 +950,20 @@
+@@ -920,10 +946,27 @@
+         GError *our_error;
+         char   *content;
+         gsize   len;
++        const char *name;
+ 
          if (!system_timezone_is_zone_file_valid (zone_file, error))
                  return FALSE;
  
 +        /* The name goes into settings files that root reads. Without dots and
 +         * line breaks it also names nothing outside the folder. */
-+        if (!system_timezone_is_valid (zone_file + strlen (SYSTEM_ZONEINFODIR"/"))) {
++        name = zone_file + strlen (SYSTEM_ZONEINFODIR"/");
++        if (!system_timezone_is_valid (name) || name[0] == '/' ||
++            strstr (name, "//") || g_str_has_suffix (name, "/")) {
 +                g_set_error (error, SYSTEM_TIMEZONE_ERROR,
 +                             SYSTEM_TIMEZONE_ERROR_INVALID_TIMEZONE_FILE,
 +                             "Not a time zone's name");
