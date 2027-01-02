@@ -1,0 +1,132 @@
+ConsoleKit 2 in place of logind, which illumos does not have: shutting down,
+restarting and the idle hint. Applied after 1.x's patch for logind.
+
+--- a/gnome-session/gsm-consolekit.c
++++ b/gnome-session/gsm-consolekit.c
+@@ -1,6 +1,7 @@
+ /* -*- Mode: C; tab-width: 8; indent-tabs-mode: nil; c-basic-offset: 8 -*-
+  *
+- * VoltOS: the session's system interface on systemd-logind.
++ * VoltOS: the session's system interface on systemd-logind, here on
++ * ConsoleKit 2, which answers the same calls under its own name.
+  *
+  * GNOME 2.32 talked to ConsoleKit (power off, restart, user switching,
+  * idle hint, session type) and to UPower for suspend and hibernate; both
+@@ -28,19 +29,17 @@
+ #include "gsm-consolekit.h"
+ #include "gsm-marshal.h"
+ 
+-#define LOGIN1_NAME              "org.freedesktop.login1"
+-#define LOGIN1_PATH              "/org/freedesktop/login1"
+-#define LOGIN1_MANAGER_INTERFACE "org.freedesktop.login1.Manager"
+-#define LOGIN1_SESSION_INTERFACE "org.freedesktop.login1.Session"
+-#define LOGIN1_SEAT_INTERFACE    "org.freedesktop.login1.Seat"
+-#define LOGIN1_SESSION_SELF      "/org/freedesktop/login1/session/auto"
+-#define LOGIN1_SEAT_SELF         "/org/freedesktop/login1/seat/auto"
++#define LOGIN1_NAME              "org.freedesktop.ConsoleKit"
++#define LOGIN1_PATH              "/org/freedesktop/ConsoleKit/Manager"
++#define LOGIN1_MANAGER_INTERFACE "org.freedesktop.ConsoleKit.Manager"
++#define LOGIN1_SESSION_INTERFACE "org.freedesktop.ConsoleKit.Session"
+ 
+ #define GSM_CONSOLEKIT_GET_PRIVATE(o) (G_TYPE_INSTANCE_GET_PRIVATE ((o), GSM_TYPE_CONSOLEKIT, GsmConsolekitPrivate))
+ 
+ struct _GsmConsolekitPrivate
+ {
+         GDBusConnection *bus;
++        char            *session;       /* object path, NULL without a session */
+ };
+ 
+ enum {
+@@ -73,6 +72,7 @@
+ 
+         if (manager->priv->bus != NULL)
+                 g_object_unref (manager->priv->bus);
++        g_free (manager->priv->session);
+ 
+         G_OBJECT_CLASS (gsm_consolekit_parent_class)->finalize (object);
+ }
+@@ -210,21 +210,35 @@
+         return value;
+ }
+ 
+-gboolean
+-gsm_consolekit_can_switch_user (GsmConsolekit *manager)
++/* ConsoleKit knows the caller's session by the cookie in its environment. */
++static const char *
++current_session (GsmConsolekit *manager)
+ {
+-        GVariant *value;
+-        gboolean  ret;
++        GError   *error = NULL;
++        GVariant *reply;
+ 
+-        value = login1_get_property (manager, LOGIN1_SEAT_SELF,
+-                                     LOGIN1_SEAT_INTERFACE, "CanMultiSession");
+-        if (value == NULL)
+-                return FALSE;
++        if (manager->priv->session != NULL)
++                return manager->priv->session;
++
++        reply = login1_call (manager, LOGIN1_PATH, LOGIN1_MANAGER_INTERFACE,
++                             "GetCurrentSession", NULL, G_VARIANT_TYPE ("(o)"), &error);
++        if (reply == NULL) {
++                g_debug ("GsmConsolekit: no session: %s", error->message);
++                g_error_free (error);
++                return NULL;
++        }
+ 
+-        ret = g_variant_get_boolean (value);
+-        g_variant_unref (value);
++        g_variant_get (reply, "(o)", &manager->priv->session);
++        g_variant_unref (reply);
+ 
+-        return ret;
++        return manager->priv->session;
++}
++
++/* A second session beside this one has not been tried on illumos yet. */
++gboolean
++gsm_consolekit_can_switch_user (GsmConsolekit *manager)
++{
++        return FALSE;
+ }
+ 
+ static gboolean
+@@ -344,10 +358,14 @@
+ gsm_consolekit_set_session_idle (GsmConsolekit *manager,
+                                  gboolean       is_idle)
+ {
+-        GError   *error = NULL;
+-        GVariant *reply;
++        GError     *error = NULL;
++        GVariant   *reply;
++        const char *session = current_session (manager);
++
++        if (session == NULL)
++                return;
+ 
+-        reply = login1_call (manager, LOGIN1_SESSION_SELF, LOGIN1_SESSION_INTERFACE,
++        reply = login1_call (manager, session, LOGIN1_SESSION_INTERFACE,
+                              "SetIdleHint", g_variant_new ("(b)", is_idle), NULL, &error);
+         if (reply == NULL) {
+                 g_debug ("GsmConsolekit: SetIdleHint failed: %s", error->message);
+@@ -362,11 +380,15 @@
+ gchar *
+ gsm_consolekit_get_current_session_type (GsmConsolekit *manager)
+ {
+-        GVariant *value;
+-        gchar    *ret;
++        GVariant   *value;
++        gchar      *ret;
++        const char *session = current_session (manager);
++
++        if (session == NULL)
++                return NULL;
+ 
+-        value = login1_get_property (manager, LOGIN1_SESSION_SELF,
+-                                     LOGIN1_SESSION_INTERFACE, "Class");
++        value = login1_get_property (manager, session,
++                                     LOGIN1_SESSION_INTERFACE, "session-class");
+         if (value == NULL)
+                 return NULL;
+ 

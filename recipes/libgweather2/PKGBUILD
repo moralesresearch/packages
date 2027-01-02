@@ -1,0 +1,59 @@
+# Maintainer: Abdon Morales
+#
+# The locations and weather library of the panel's clock. As in OpenSun OS 1.x,
+# but the weather comes from a service that still exists, over HTTPS and with
+# libsoup 3 (patches/20-current-weather-service.patch).
+
+pkgname=libgweather2
+pkgver=2.30.3
+pkgrel=2
+pkgdesc="Locations and weather library of GNOME 2 (panel clock)"
+arch=('x86_64')
+url="https://gitlab.gnome.org/GNOME/libgweather"
+license=('GPL-2.0-or-later')
+# glib-networking and the root certificates are for HTTPS.
+depends=('gtk2' 'gconf' 'libsoup3' 'libxml2' 'tzdata' 'glib-networking'
+         'mozilla-rootcerts-openssl')
+makedepends=('intltool' 'gtk2' 'gconf' 'libsoup3' 'libxml2' 'glib2-devel')
+source=("https://download.gnome.org/sources/libgweather/${pkgver%.*}/libgweather-$pkgver.tar.bz2")
+# From GNOME's libgweather-2.30.3.sha256sum.
+sha256sums=('b835374661423f37c46aa8e37368ae24a68856f117b7c21e475a21efdba5264c')
+
+prepare() {
+    # The tarball's config.guess and config.sub (2010) predate AArch64;
+    # use the build host's current ones.
+    local _f
+    for _f in config.guess config.sub; do
+        find "$srcdir" -name $_f -exec cp -f "$(automake --print-libdir)/$_f" {} \;
+    done
+    cd libgweather-$pkgver
+    # Ask for libsoup 3. Its version passes the check for 2.4.
+    sed -i -e 's/libsoup-gnome-2\.4/libsoup-gnome-none/g' \
+        -e 's/libsoup-2\.4/libsoup-3.0/g' configure
+    # Weather services that no longer exist, asked with libsoup 2.
+    for _f in iwin met bom wx; do
+        echo '/* The service is gone. */' >libgweather/weather-$_f.c
+    done
+}
+
+build() {
+    cd libgweather-$pkgver
+    CFLAGS+=" -std=gnu17 -fpermissive"
+    # No --disable-python: configure turns any --*-python into "yes"; the
+    # default is no Python bindings.
+    ./configure --prefix=/usr --sysconfdir=/etc --localstatedir=/var \
+        --disable-static --disable-introspection \
+        --with-zoneinfo-dir=/usr/share/zoneinfo
+    make
+}
+
+package() {
+    cd libgweather-$pkgver
+    make GCONF_DISABLE_MAKEFILE_SCHEMA_INSTALL=1 DESTDIR="$pkgdir" install
+    if compgen -G "$pkgdir/etc/gconf/schemas/*.schemas" >/dev/null; then
+        install -d "$pkgdir/usr/share/gconf/schemas"
+        gconf-merge-schema "$pkgdir/usr/share/gconf/schemas/libgweather2.schemas" \
+            --domain libgweather "$pkgdir"/etc/gconf/schemas/*.schemas
+        rm -rf "$pkgdir/etc/gconf"
+    fi
+}

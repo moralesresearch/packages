@@ -1,0 +1,323 @@
+Weather from a service that still exists. The one GNOME asked was shut in
+2016; its successor has the same reports. Asked over HTTPS with libsoup 3, as
+libsoup 2 is no longer maintained. Forecasts and radar pictures, which the
+panel's clock never showed, are left out: their services are gone too.
+The time of a report was also wrong outside of UTC.
+
+--- a/libgweather/weather-metar.c
++++ b/libgweather/weather-metar.c
+@@ -45,31 +45,23 @@
+ static time_t
+ make_time (gint utcDate, gint utcHour, gint utcMin)
+ {
+-    const time_t now = time (NULL);
+-    struct tm tm;
+-
+-    localtime_r (&now, &tm);
+-
+-    /* If last reading took place just before midnight UTC on the
+-     * first, adjust the date downward to allow for the month
+-     * change-over.  This ASSUMES that the reading won't be more than
+-     * 24 hrs old! */
+-    if ((utcDate > tm.tm_mday) && (tm.tm_mday == 1)) {
+-        tm.tm_mday = 0; /* mktime knows this is the last day of the previous
+-			 * month. */
+-    } else {
+-        tm.tm_mday = utcDate;
+-    }
+-    tm.tm_hour = utcHour;
+-    tm.tm_min  = utcMin;
+-    tm.tm_sec  = 0;
+-
+-    /* mktime() assumes value is local, not UTC.  Use tm_gmtoff to compensate */
+-#ifdef HAVE_TM_TM_GMOFF
+-    return tm.tm_gmtoff + mktime (&tm);
+-#elif defined HAVE_TIMEZONE
+-    return timezone + mktime (&tm);
+-#endif
++    GDateTime *now = g_date_time_new_now_utc ();
++    gint year = g_date_time_get_year (now), month = g_date_time_get_month (now);
++    GDateTime *then;
++    time_t ret;
++
++    /* The report only gives the day of the month. A day that is still to come
++     * was in the month before. */
++    if (utcDate > g_date_time_get_day_of_month (now) + 1 && --month == 0) {
++	month = 12;
++	year--;
++    }
++    then = g_date_time_new_utc (year, month, utcDate, utcHour, utcMin, 0);
++    ret = then ? g_date_time_to_unix (then) : 0;
++    if (then)
++	g_date_time_unref (then);
++    g_date_time_unref (now);
++    return ret;
+ }
+ 
+ static void
+@@ -485,53 +477,86 @@
+     return TRUE;
+ }
+ 
++/* One request. WeatherInfo points to it while it runs; stopping it takes the
++ * pointers apart, since libsoup answers a stopped request later. */
++struct _WeatherRequest {
++    WeatherInfo *info;
++    SoupMessage *msg;
++    GCancellable *cancellable;
++};
++
++/* The report of station CODE in lines like "METAR KAUS 021953Z 18008KT ...". */
++static gchar *
++find_report (const gchar *data, gsize len, const gchar *code)
++{
++    gchar *text = g_strndup (data ? data : "", len), **lines = g_strsplit (text, "\n", 0), *found = NULL;
++    gint i;
++
++    for (i = 0; lines[i] && !found; i++) {
++	const gchar *p = g_strstrip (lines[i]);
++
++	if (g_str_has_prefix (p, "METAR ") || g_str_has_prefix (p, "SPECI "))
++	    p += 6;
++	if (g_str_has_prefix (p, "COR "))
++	    p += 4;
++	if (g_str_has_prefix (p, code) && p[strlen (code)] == ' ')
++	    found = g_strdup (p + strlen (code) + 1);
++    }
++    g_strfreev (lines);
++    g_free (text);
++    return found;
++}
++
+ static void
+-metar_finish (SoupSession *session, SoupMessage *msg, gpointer data)
++metar_finish (GObject *session, GAsyncResult *result, gpointer data)
+ {
+-    WeatherInfo *info = (WeatherInfo *)data;
+-    WeatherLocation *loc;
+-    const gchar *p, *eoln;
+-    gchar *searchkey, *metar;
+-    gboolean success = FALSE;
+-
+-    g_return_if_fail (info != NULL);
+-   
+-    if (!SOUP_STATUS_IS_SUCCESSFUL (msg->status_code)) {
+-	if (SOUP_STATUS_IS_TRANSPORT_ERROR (msg->status_code))
++    WeatherRequest *request = data;
++    WeatherInfo *info = request->info;
++    GError *error = NULL;
++    GBytes *body;
++    guint status = soup_message_get_status (request->msg);
++
++    body = soup_session_send_and_read_finish (SOUP_SESSION (session), result, &error);
++    if (info) {
++	info->request = NULL;
++	if (!body) {
++	    g_debug ("Failed to get METAR data: %s", error->message);
+ 	    info->network_error = TRUE;
+-	else {
++	    request_done (info, FALSE);
++	} else if (!SOUP_STATUS_IS_SUCCESSFUL (status)) {
+ 	    /* Translators: %d is an error code, and %s the error string */
+ 	    g_warning (_("Failed to get METAR data: %d %s.\n"),
+-		       msg->status_code, msg->reason_phrase);
++		       status, soup_status_get_phrase (status));
++	    request_done (info, FALSE);
++	} else {
++	    gsize len;
++	    const gchar *text = g_bytes_get_data (body, &len);
++	    gchar *metar = find_report (text, len, info->location->code);
++
++	    info->valid = metar && metar_parse (metar, info);
++	    g_free (metar);
++	    request_done (info, TRUE);
+ 	}
+-	request_done (info, FALSE);
+-	return;
+     }
+ 
+-    loc = info->location;
++    g_clear_error (&error);
++    if (body)
++	g_bytes_unref (body);
++    g_object_unref (request->msg);
++    g_object_unref (request->cancellable);
++    g_free (request);
++}
+ 
+-    searchkey = g_strdup_printf ("\n%s", loc->code);
+-    p = strstr (msg->response_body->data, searchkey);
+-    g_free (searchkey);
+-    if (p) {
+-	p += WEATHER_LOCATION_CODE_LEN + 2;
+-	eoln = strchr(p, '\n');
+-	if (eoln)
+-	    metar = g_strndup (p, eoln - p);
+-	else
+-	    metar = g_strdup (p);
+-	success = metar_parse (metar, info);
+-	g_free (metar);
+-    } else if (!strstr (msg->response_body->data, "National Weather Service")) {
+-	/* The response doesn't even seem to have come from NWS...
+-	 * most likely it is a wifi hotspot login page. Call that a
+-	 * network error.
+-	 */
+-	info->network_error = TRUE;
+-    }
++void
++metar_abort (WeatherInfo *info)
++{
++    WeatherRequest *request = info->request;
+ 
+-    info->valid = success;
+-    request_done (info, TRUE);
++    if (!request)
++	return;
++    info->request = NULL;
++    request->info = NULL;
++    g_cancellable_cancel (request->cancellable);
+ }
+ 
+ /* Read current conditions and fill in info structure */
+@@ -539,7 +564,9 @@
+ metar_start_open (WeatherInfo *info)
+ {
+     WeatherLocation *loc;
+-    SoupMessage *msg;
++    WeatherRequest *request;
++    const gchar *c;
++    gchar *url;
+ 
+     g_return_if_fail (info != NULL);
+     info->valid = info->network_error = FALSE;
+@@ -548,12 +575,22 @@
+ 	g_warning (_("WeatherInfo missing location"));
+ 	return;
+     }
++    for (c = loc->code; *c; c++)
++	if (!g_ascii_isalnum (*c))
++	    return;
++
++    /* https://aviationweather.gov/data/api/, of the US weather service: reports
++     * from airports all over the world, free and without an account. */
++    url = g_strdup_printf ("https://aviationweather.gov/api/data/metar?ids=%s&format=raw",
++			   loc->code);
++    request = g_new0 (WeatherRequest, 1);
++    request->info = info;
++    request->msg = soup_message_new ("GET", url);
++    request->cancellable = g_cancellable_new ();
++    g_free (url);
+ 
+-    msg = soup_form_request_new (
+-	"GET", "http://weather.noaa.gov/cgi-bin/mgetmetar.pl",
+-	"cccc", loc->code,
+-	NULL);
+-    soup_session_queue_message (info->session, msg, metar_finish, info);
+-
++    info->request = request;
+     info->requests_pending++;
++    soup_session_send_and_read_async (info->session, request->msg, G_PRIORITY_DEFAULT,
++				      request->cancellable, metar_finish, request);
+ }
+--- a/libgweather/weather-priv.h
++++ b/libgweather/weather-priv.h
+@@ -24,11 +24,7 @@
+ #include <time.h>
+ #include <libintl.h>
+ #include <math.h>
+-#ifdef HAVE_LIBSOUP_GNOME
+-#include <libsoup/soup-gnome.h>
+-#else
+ #include <libsoup/soup.h>
+-#endif
+ 
+ #include "weather.h"
+ #include "gweather-location.h"
+@@ -68,6 +64,8 @@
+ typedef gdouble WeatherVisibility;
+ typedef time_t WeatherUpdate;
+ 
++typedef struct _WeatherRequest WeatherRequest;
++
+ struct _WeatherInfo {
+     WeatherForecastType forecast_type;
+ 
+@@ -107,6 +105,7 @@
+     GdkPixbufLoader *radar_loader;
+     GdkPixbufAnimation *radar;
+     SoupSession *session;
++    WeatherRequest *request;
+     gint requests_pending;
+ 
+     WeatherInfoFunc finish_cb;
+@@ -166,10 +165,7 @@
+ #define PERIGEE_LONGITUDE(d)       (282.93768193 + (d)/36525.*0.32327364)
+ 
+ void		metar_start_open	(WeatherInfo *info);
+-void		iwin_start_open		(WeatherInfo *info);
+-void		metoffice_start_open	(WeatherInfo *info);
+-void		bom_start_open		(WeatherInfo *info);
+-void		wx_start_open		(WeatherInfo *info);
++void		metar_abort		(WeatherInfo *info);
+ 
+ gboolean	metar_parse		(gchar *metar,
+ 					 WeatherInfo *info);
+--- a/libgweather/weather.c
++++ b/libgweather/weather.c
+@@ -548,18 +548,13 @@
+     info->cb_data = data;
+ 
+     if (!info->session) {
+-	info->session = soup_session_async_new ();
+-#ifdef HAVE_LIBSOUP_GNOME
+-	soup_session_add_feature_by_type (info->session, SOUP_TYPE_PROXY_RESOLVER_GNOME);
+-#endif
++	info->session = soup_session_new_with_options ("user-agent", "libgweather/" VERSION,
++						       "timeout", 30, NULL);
+     }
+ 
+     metar_start_open (info);
+-    iwin_start_open (info);
+-
+-    if (prefs->radar) {
+-        wx_start_open (info);
+-    }
++    /* The services for forecasts and radar pictures are gone, and the panel's
++     * clock shows neither. */
+ 
+     return info;
+ }
+@@ -569,10 +564,8 @@
+ {
+     g_return_if_fail (info != NULL);
+ 
+-    if (info->session) {
+-	soup_session_abort (info->session);
+-	info->requests_pending = 0;
+-    }
++    metar_abort (info);
++    info->requests_pending = 0;
+ }
+ 
+ WeatherInfo *
+@@ -594,6 +587,9 @@
+     /* This handles null correctly */
+     clone->forecast = g_strdup (info->forecast);
+     clone->radar_url = g_strdup (info->radar_url);
++    clone->session = NULL;
++    clone->request = NULL;
++    clone->requests_pending = 0;
+ 
+     if (info->forecast_list) {
+ 	GSList *p;
+--- a/libgweather/gweather.pc.in
++++ b/libgweather/gweather.pc.in
+@@ -8,7 +8,7 @@
+ Description: GWeather shared library
+ Version: @VERSION@
+ Requires: glib-2.0 gobject-2.0 gdk-pixbuf-2.0 gtk+-2.0 gconf-2.0
+-Requires.private: libxml-2.0 libsoup-2.4
++Requires.private: libxml-2.0 libsoup-3.0
+ Libs: -L${libdir} -lgweather
+ Libs.private: -lm
+ Cflags: -I${includedir}
