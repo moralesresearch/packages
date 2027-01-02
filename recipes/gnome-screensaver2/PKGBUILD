@@ -51,8 +51,8 @@ build() {
         --with-mit-ext --with-xf86gamma-ext --with-libgl \
         --with-kbd-layout-indicator --with-libnotify
     make
-    # Only the system's own libraries.
     gcc -m64 -O2 -Wall -Wextra -Werror -fstack-protector-strong -o check-password ../check-password.c -lpam
+    elfdump -d check-password | grep -E 'NEEDED|PATH'
 }
 
 package() {
@@ -60,6 +60,8 @@ package() {
     make GCONF_DISABLE_MAKEFILE_SCHEMA_INSTALL=1 DESTDIR="$pkgdir" install
     install -m755 check-password "$pkgdir/usr/lib/gnome-screensaver/check-password"   # setuid: ips/actions
     chmod 755 "$pkgdir"/usr/lib/gnome-screensaver/gnome-screensaver-*   # never setuid, whatever configure thinks
+    rmdir "$pkgdir/etc/pam.d" 2>/dev/null || :      # illumos reads only pam.conf
+    [ -z "$(find "$pkgdir" -type f \( -perm -4000 -o -perm -2000 \))" ]
     # MATE's screensaver, its fork, installs its themes, the Cosmos
     # backgrounds and the floaters logo under the same names: GNOME 2's are
     # kept in /usr/share/gnome-screensaver, and its theme menu reads them

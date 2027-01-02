@@ -9,14 +9,26 @@
  *   check-password SERVICE USER     password on standard input; 0 if right
  *
  * gnome-screensaver calls it like this (src/gs-auth-helper.c). It answers
- * only for the caller's own account, and waits after a wrong password.
+ * only for the caller's own account, one try at a time, and waits after a
+ * wrong password. It becomes root entirely, so that the caller cannot stop it
+ * to skip that wait. An account without a password opens with any answer, and
+ * an expired password still opens the session it belongs to.
  */
+#include <sys/types.h>
+#include <sys/resource.h>
+#include <sys/stat.h>
 #include <security/pam_appl.h>
+#include <fcntl.h>
 #include <pwd.h>
+#include <signal.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <syslog.h>
 #include <unistd.h>
+
+extern char **environ;
 
 static char password[PAM_MAX_RESP_SIZE];
 
@@ -42,6 +54,49 @@ answer(int n, const struct pam_message **msg, struct pam_response **resp, void *
 	return (PAM_SUCCESS);
 }
 
+/* Nothing the caller set up may end or disturb us, or keep PAM from writing. */
+static int
+become_root(void)
+{
+	static const int sigs[] = { SIGALRM, SIGHUP, SIGINT, SIGQUIT, SIGTERM,
+	    SIGTSTP, SIGTTIN, SIGTTOU, SIGPIPE, SIGUSR1, SIGUSR2, SIGXCPU, SIGXFSZ };
+	static char *none[] = { NULL };
+	struct rlimit all = { RLIM_INFINITY, RLIM_INFINITY }, no = { 0, 0 };
+	size_t i;
+	int fd;
+
+	if (setuid(0) != 0)
+		return (-1);
+	(void) alarm(0);
+	for (i = 0; i < sizeof (sigs) / sizeof (sigs[0]); i++)
+		(void) signal(sigs[i], SIG_IGN);
+	if (setrlimit(RLIMIT_FSIZE, &all) != 0 || setrlimit(RLIMIT_CPU, &all) != 0 ||
+	    setrlimit(RLIMIT_CORE, &no) != 0)
+		return (-1);
+	environ = none;
+	(void) umask(077);
+	do {					/* 0, 1 and 2 are open */
+		if ((fd = open("/dev/null", O_RDWR)) < 0)
+			return (-1);
+	} while (fd <= 2);
+	closefrom(3);
+	return (chdir("/"));
+}
+
+/* Holds a lock until we exit, so that guesses cannot run side by side. */
+static int
+one_at_a_time(uid_t uid)
+{
+	struct flock lock = { .l_type = F_WRLCK, .l_whence = SEEK_SET };
+	char path[64];
+	int fd;
+
+	(void) snprintf(path, sizeof (path), "/var/run/check-password.%lu", (unsigned long)uid);
+	if ((fd = open(path, O_RDWR | O_CREAT | O_NOFOLLOW, 0600)) < 0)
+		return (-1);
+	return (fcntl(fd, F_SETLKW, &lock));
+}
+
 int
 main(int argc, char **argv)
 {
@@ -49,13 +104,15 @@ main(int argc, char **argv)
 	pam_handle_t *pam;
 	struct passwd *pw;
 	char *user;
+	uid_t uid = getuid();
 	size_t len = 0;
 	ssize_t got;
 	int rc;
 
 	/* The service is always ours, whatever the caller says. */
-	if (argc != 3 || (pw = getpwuid(getuid())) == NULL ||
-	    strcmp(pw->pw_name, argv[2]) != 0 || (user = strdup(pw->pw_name)) == NULL)
+	if (argc != 3 || (pw = getpwnam(argv[2])) == NULL ||
+	    pw->pw_uid != uid || (user = strdup(pw->pw_name)) == NULL ||
+	    become_root() != 0)
 		return (2);
 
 	while (len < sizeof (password) - 1 &&
@@ -65,15 +122,23 @@ main(int argc, char **argv)
 		return (2);
 
 	openlog("gnome-screensaver", LOG_PID, LOG_AUTH);
-	if (pam_start("gnome-screensaver", user, &conv, &pam) != PAM_SUCCESS)
+	if (one_at_a_time(uid) != 0) {
+		syslog(LOG_ERR, "cannot lock /var/run/check-password.%lu: %m", (unsigned long)uid);
 		return (2);
+	}
+	if ((rc = pam_start("gnome-screensaver", user, &conv, &pam)) != PAM_SUCCESS) {
+		syslog(LOG_ERR, "pam_start: %s", pam_strerror(NULL, rc));
+		return (2);
+	}
 	rc = pam_authenticate(pam, 0);
-	(void) pam_end(pam, rc);
-	(void) memset(password, 0, sizeof (password));
-	if (rc == PAM_SUCCESS)
+	explicit_bzero(password, sizeof (password));
+	if (rc == PAM_SUCCESS) {
+		(void) pam_end(pam, rc);
 		return (0);
+	}
 
-	syslog(LOG_NOTICE, "wrong password for %s at the lock screen", user);
+	syslog(LOG_NOTICE, "the lock screen stays closed for %s: %s", user, pam_strerror(pam, rc));
+	(void) pam_end(pam, rc);
 	(void) sleep(2);
 	return (1);
 }
