@@ -8,9 +8,10 @@
 P=/opt/opensun L=/opt/local n=0
 bad() { echo "WRONG: $*"; n=$((n + 1)); }
 py=$(sed -n '1s/^#!\([^ ]*\).*/\1/p' /usr/bin/pkg)
-# GNU tar is the one with such options.
-export PATH=$P/bin:/usr/gnu/bin:$L/bin:/usr/bin:/usr/sbin XDG_DATA_DIRS=$P/share:$L/share:/usr/share
-d=/var/tmp/viewer; rm -rf $d; mkdir -p $d && cd $d || exit 1
+d=/var/tmp/viewer; rm -rf $d; mkdir -p $d/bin && cd $d || exit 1
+# GNU tar is the one with such options; it is named gtar here.
+[ -x /usr/bin/gtar ] || pkg install -q archiver/gnu-tar; ln -s /usr/bin/gtar bin/tar
+export PATH=$d/bin:$P/bin:/usr/gnu/bin:$L/bin:/usr/bin:/usr/sbin XDG_DATA_DIRS=$P/share:$L/share:/usr/share
 $py - <<'PY'
 import io, struct, tarfile, zipfile, zlib
 def tiff(name, w, h, data):

@@ -45,16 +45,20 @@ jobs:
           echo "$GITHUB_RUN_NUMBER" > run-number
           git clone -q https://github.com/moralesresearch/SunPort sunport && git -C sunport checkout -q "$SUNPORT"
       # What main publishes must come from main. A pull request, which publishes
-      # nothing, may test builds from other branches of this repository.
+      # nothing, tests the newest build of its own branch, or else main's.
       - name: Find the newest finished build
         id: build
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
           set -o pipefail
-          [ "$GITHUB_EVENT_NAME" = pull_request ] && from= || from='&branch=main'
-          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/build.yml/runs?status=success&per_page=100$from" | jq -r --arg from "$from" '
-            [.workflow_runs[] | select(.head_repository.full_name == .repository.full_name
-              and ($from == "" or (.head_branch == "main" and .event != "pull_request")))][0].id // empty')
+          newest() {      # newest BRANCH
+            gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/build.yml/runs" -f status=success -f per_page=100 -f branch="$1" | jq -r --arg b "$1" '
+              [.workflow_runs[] | select(.head_repository.full_name == .repository.full_name
+                and .head_branch == $b and ($b != "main" or .event != "pull_request"))][0].id // empty'
+          }
+          id=
+          [ "$GITHUB_EVENT_NAME" != pull_request ] || id=$(newest "$GITHUB_HEAD_REF")
+          [ -n "$id" ] || id=$(newest main)
           [ -n "$id" ] || { echo "::error::No finished build to publish yet"; exit 1; }
           echo "run=$id" | tee -a "$GITHUB_OUTPUT"
       # What the site has now comes from the run that published it: GitHub Pages
