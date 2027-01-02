@@ -26,7 +26,7 @@ UNUSED = re.compile(r'''.*\.a$ | (?!.*(licen|copying|copyright|authors|notice|py
 HERE = os.path.dirname(os.path.abspath(__file__))
 SYSTEM_DIRS = {'opt', 'etc', 'usr', 'var', 'lib', 'opt/local'}   # and all that the base system has, see main()
 CACHE = 'desktop/desktop-cache'                    # our service that rebuilds icon, font and schema lists
-CACHED = re.compile(r'opt/(opensun|local)/(share/(glib-2\.0/schemas|mime/packages|applications|icons|fonts|gconf/schemas)|lib/(gio/modules|gdk-pixbuf-2\.0|gtk-2\.0))/')
+CACHED = re.compile(r'opt/(opensun|local)/(share/(glib-2\.0/schemas|mime/packages|applications|icons|fonts|gconf/schemas|gnome-panel2|voltos-gnome2)|lib/(gio/modules|gdk-pixbuf-2\.0|gtk-2\.0))/')
 
 # Wait for a person's review whatever SunPort says: they run as root or act for it.
 REVIEW = {'dbus-daemon': 'setuid helper', 'polkit': 'setuid helpers', 'cups-pk-helper': 'changes printers as root'}
@@ -107,6 +107,11 @@ class Package:
         extra, change = self.extra_actions()
         seen = set()
         lines = [f'set name=pkg.fmri value=pkg://{PUB}/{self.name}@{self.version}-{self.release}']
+        # Releases of pkg write other letters in different ways into the catalog, and
+        # then refuse each other's as damaged.
+        for k, v in self.attrs:
+            if v and not str(v).isascii():
+                sys.exit(f'{self.name}: {k} is not plain ASCII: {v}')
         lines += [f'set name={k} value={esc(str(v))}' for k, v in self.attrs if v]
         for line in run('pkgsend', 'generate', self.tree).splitlines():
             # /opt, /etc and the like belong to the system: name only our own directories.
@@ -330,7 +335,7 @@ def main():
         lic = re.search(r'^LICENSE=[ \t]*(.*)', about, re.M)
         ver, _, nb = ver.partition('nb')           # pkgsrc's own release number
         pkgs.append(Package('pkgsrc/' + name, f'{ips_version(ver)},{release}', nb or 0, about, tree, a.work, ['pkgsrc/' + base_name(n)[0] for n in needs[full]], [
-            ('pkg.summary', comment[0] if comment else name), ('pkg.human-version', ver + (nb and 'nb' + nb)), ('variant.arch', 'i386'),
+            ('pkg.summary', (comment[0] if comment else name).encode('ascii', 'replace').decode()), ('pkg.human-version', ver + (nb and 'nb' + nb)), ('variant.arch', 'i386'),
             ('org.opensun-os.license', lic and lic.group(1)), ('org.opensun-os.origin', 'pkgsrc.smartos.org trunk')]))
 
     SYSTEM_DIRS.update(run('pkg', 'contents', '-H', '-t', 'dir', '-o', 'path').split())

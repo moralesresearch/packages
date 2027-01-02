@@ -1,0 +1,98 @@
+ConsoleKit 2 in place of logind, which illumos does not have. Applied after
+1.x's patch for logind. It cannot put illumos to sleep and says so.
+
+--- a/src/egg-console-kit.c
++++ b/src/egg-console-kit.c
+@@ -20,6 +20,9 @@
+  */
+ 
+ /*
++ * On illumos all of this is ConsoleKit 2, which answers logind's calls under
++ * its own name.
++ *
+  * VoltOS: logind in place of ConsoleKit.  The session is the caller's
+  * logind session; stop and restart are logind's PowerOff and Reboot, and
+  * suspend and hibernate (added here, as UPower no longer does them) are
+@@ -37,10 +40,10 @@
+ #include "egg-debug.h"
+ #include "egg-console-kit.h"
+ 
+-#define LOGIND_NAME			"org.freedesktop.login1"
+-#define LOGIND_PATH			"/org/freedesktop/login1"
+-#define LOGIND_MANAGER_INTERFACE	"org.freedesktop.login1.Manager"
+-#define LOGIND_SESSION_INTERFACE	"org.freedesktop.login1.Session"
++#define LOGIND_NAME			"org.freedesktop.ConsoleKit"
++#define LOGIND_PATH			"/org/freedesktop/ConsoleKit/Manager"
++#define LOGIND_MANAGER_INTERFACE	"org.freedesktop.ConsoleKit.Manager"
++#define LOGIND_SESSION_INTERFACE	"org.freedesktop.ConsoleKit.Session"
+ 
+ static void     egg_console_kit_finalize	(GObject		*object);
+ 
+@@ -231,16 +234,16 @@
+ gboolean
+ egg_console_kit_is_local (EggConsoleKit *console)
+ {
+-	GVariant *remote;
++	GVariant *local;
+ 	gboolean ret = TRUE;
+ 
+ 	g_return_val_if_fail (EGG_IS_CONSOLE_KIT (console), FALSE);
+ 	if (console->priv->session == NULL)
+ 		return TRUE;
+-	remote = g_dbus_proxy_get_cached_property (console->priv->session, "Remote");
+-	if (remote != NULL) {
+-		ret = !g_variant_get_boolean (remote);
+-		g_variant_unref (remote);
++	local = g_dbus_proxy_get_cached_property (console->priv->session, "is-local");
++	if (local != NULL) {
++		ret = g_variant_get_boolean (local);
++		g_variant_unref (local);
+ 	}
+ 	return ret;
+ }
+@@ -256,13 +259,15 @@
+ }
+ 
+ static void
+-egg_console_kit_properties_changed_cb (GDBusProxy *proxy, GVariant *changed,
+-				       GStrv invalidated, EggConsoleKit *console)
++egg_console_kit_signal_cb (GDBusProxy *proxy, const gchar *sender, const gchar *name,
++			   GVariant *parameters, EggConsoleKit *console)
+ {
+ 	gboolean active;
+ 
+-	if (!g_variant_lookup (changed, "Active", "b", &active))
++	if (g_strcmp0 (name, "ActiveChanged") != 0 ||
++	    !g_variant_is_of_type (parameters, G_VARIANT_TYPE ("(b)")))
+ 		return;
++	g_variant_get (parameters, "(b)", &active);
+ 	if (active == console->priv->active)
+ 		return;
+ 	console->priv->active = active;
+@@ -302,8 +307,7 @@
+ 		return;
+ 	}
+ 
+-	if (!egg_console_kit_manager_call (console, "GetSessionByPID",
+-					   g_variant_new ("(u)", (guint32) getpid ()),
++	if (!egg_console_kit_manager_call (console, "GetCurrentSession", NULL,
+ 					   &reply, &error)) {
+ 		egg_warning ("no logind session: %s", error->message);
+ 		g_error_free (error);
+@@ -321,13 +325,13 @@
+ 		g_error_free (error);
+ 		return;
+ 	}
+-	active = g_dbus_proxy_get_cached_property (console->priv->session, "Active");
++	active = g_dbus_proxy_get_cached_property (console->priv->session, "active");
+ 	if (active != NULL) {
+ 		console->priv->active = g_variant_get_boolean (active);
+ 		g_variant_unref (active);
+ 	}
+-	g_signal_connect (console->priv->session, "g-properties-changed",
+-			  G_CALLBACK (egg_console_kit_properties_changed_cb), console);
++	g_signal_connect (console->priv->session, "g-signal",
++			  G_CALLBACK (egg_console_kit_signal_cb), console);
+ }
+ 
+ static void

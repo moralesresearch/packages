@@ -1,18 +1,19 @@
 # SPDX-License-Identifier: CDDL-1.0
 # Copyright 2026 Abdon Morales
 # The desktop's login screen settings. 1.x's package of this name also holds
-# settings for MATE and starts Linux services; none of that applies here.
+# settings for MATE and starts Linux services; here it starts the print service.
 pkgname=opensun-desktop
 pkgver=2026.12
-pkgrel=1
+pkgrel=2
 pkgdesc="OpenSun OS desktop: login screen with Nimbus, and printing"
 arch=('any')
 url="https://github.com/moralesresearch/packages"
 license=('CDDL-1.0')
 depends=('opensun-branding' 'opensun-chime' 'opensun-gnome2' 'xorg-server' 'gnome-keyring' 'lightdm' 'lightdm-gtk-greeter' 'nimbus-gtk-theme'
          'cups' 'cups-filters' 'cups-pk-helper' 'ghostscript' 'gutenprint' 'system-config-printer')
-source=('50-opensun.conf' 'lightdm-gtk-greeter.conf' 'lightdm-greeter-session' 'lightdm-pam.conf')
-sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP')
+source=('50-opensun.conf' 'lightdm-gtk-greeter.conf' 'lightdm-greeter-session' 'lightdm-pam.conf'
+        'svc-cups' 'cups.xml')
+sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP')
 
 package() {
     # In etc because LightDM finds share only through XDG_DATA_DIRS.
@@ -22,4 +23,9 @@ package() {
     install -Dm755 lightdm-greeter-session "$pkgdir/usr/bin/lightdm-greeter-session"
     # svc-lightdm copies it into /etc/pam.conf; illumos has no /etc/pam.d.
     install -Dm644 lightdm-pam.conf "$pkgdir/etc/lightdm/pam.conf"
+    # Nothing in pkgsrc's CUPS starts it.
+    install -Dm555 svc-cups "$pkgdir/lib/svc/method/svc-cups"
+    local base=usr                       # the system's own path, not ours
+    sed "s|@DTD@|/$base/share/lib/xml/dtd/service_bundle.dtd.1|" cups.xml > service.xml
+    install -Dm444 service.xml "$pkgdir/lib/svc/manifest/application/cups.xml"
 }

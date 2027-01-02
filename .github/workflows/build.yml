@@ -27,7 +27,7 @@ concurrency:
 
 env:
   SUNPORT: 9c61ccb5b4316fae1e64d02b11b9e2712fd937143b49780b595b31360a79ad38   # moralesresearch/SunPort
-  RECIPES: 0b7cb51365fb602fca74446d3500af5add75becd   # abdonmorales/voltos
+  RECIPES: 08a62c43bc91b783bf6f886d2fa0209cca81dd41   # abdonmorales/voltos
 
 jobs:
   build:

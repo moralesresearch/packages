@@ -149,6 +149,8 @@ say "the document viewer"
 bash ips/viewer-test.sh
 say "the lock screen"
 bash ips/lock-test.sh $R/locked.xwd
+say "Shut Down, the time zone and the weather"
+bash ips/session-test.sh $R/session.xwd $R/shutdown.xwd
 say "requests the client made"
 sed -E 's/.*"(GET|POST|HEAD) ([^ ]*) .*" ([0-9]+).*/\1 \2 \3/; s#/(file/1)/[0-9a-f]+#/\1/HASH#; s#/manifest/0/.* #/manifest/0/NAME #' $R/http-8000.log | sort | uniq -c | sort -rn | head -20
 echo DONE

@@ -1,0 +1,125 @@
+The time zone on illumos is the line TZ= in /etc/default/init. GNOME replaced
+the link /etc/TIMEZONE by a file of its own, looked for the zones in a folder
+that only holds their list, and took any name for a zone.
+
+--- a/plugins/datetime/system-timezone.c
++++ b/plugins/datetime/system-timezone.c
+@@ -47,6 +47,8 @@
+ 
+ #include <string.h>
+ #include <unistd.h>
++#include <sys/types.h>
++#include <sys/stat.h>
+ 
+ #include <glib.h>
+ #include <glib/gstdio.h>
+@@ -57,7 +59,12 @@
+ /* Files that we look at and that should be monitored */
+ #define CHECK_NB 5
+ #define ETC_TIMEZONE        "/etc/timezone"
++#ifdef __sun
++/* What /etc/TIMEZONE links to: replacing or watching the link does nothing. */
++#define ETC_TIMEZONE_MAJ    "/etc/default/init"
++#else
+ #define ETC_TIMEZONE_MAJ    "/etc/TIMEZONE"
++#endif
+ #define ETC_RC_CONF         "/etc/rc.conf"
+ #define ETC_SYSCONFIG_CLOCK "/etc/sysconfig/clock"
+ #define ETC_CONF_D_CLOCK    "/etc/conf.d/clock"
+@@ -447,7 +454,8 @@
+         gboolean   replaced;
+         gboolean   retval;
+         int        n;
+-        
++        struct stat old;
++
+         if (!g_file_test (filename, G_FILE_TEST_IS_REGULAR))
+                 return TRUE;
+ 
+@@ -492,16 +500,34 @@
+ 
+         g_free (key_eq);
+ 
++        content = g_strjoinv ("\n", lines);
++#ifdef __sun
++        /* illumos has no other place for it: add the line. */
++        if (!replaced) {
++                char *all = g_strdup_printf ("%s%s%s=%s\n", content,
++                                             content[0] == '\0' || g_str_has_suffix (content, "\n") ? "" : "\n",
++                                             key, value);
++                g_free (content);
++                content = all;
++                replaced = TRUE;
++        }
++#endif
+         if (!replaced) {
++                g_free (content);
+                 g_strfreev (lines);
+                 return TRUE;
+         }
+-
+-        content = g_strjoinv ("\n", lines);
+         g_strfreev (lines);
+ 
++        /* This makes a new file: keep the owner and the mode. */
++        if (g_stat (filename, &old) != 0)
++                old.st_mode = 0;
+         retval = g_file_set_contents (filename, content, -1, &our_error);
+         g_free (content);
++        if (retval && old.st_mode != 0 &&
++            (chown (filename, old.st_uid, old.st_gid) != 0 ||
++             g_chmod (filename, old.st_mode & 07777) != 0))
++                g_warning ("%s: cannot restore its owner and mode", filename);
+ 
+         if (!retval) {
+                 g_set_error (error, SYSTEM_TIMEZONE_ERROR,
+@@ -823,7 +849,7 @@
+ 
+         for (c = tz; *c != '\0'; c++) {
+                 if (!(g_ascii_isalnum (*c) ||
+-                      *c == '/' || *c == '-' || *c == '_'))
++                      *c == '/' || *c == '-' || *c == '_' || *c == '+'))
+                         return FALSE;
+         }
+ 
+@@ -920,10 +946,27 @@
+         GError *our_error;
+         char   *content;
+         gsize   len;
++        const char *name;
+ 
+         if (!system_timezone_is_zone_file_valid (zone_file, error))
+                 return FALSE;
+ 
++        /* The name goes into settings files that root reads. Without dots and
++         * line breaks it also names nothing outside the folder. */
++        name = zone_file + strlen (SYSTEM_ZONEINFODIR"/");
++        if (!system_timezone_is_valid (name) || name[0] == '/' ||
++            strstr (name, "//") || g_str_has_suffix (name, "/")) {
++                g_set_error (error, SYSTEM_TIMEZONE_ERROR,
++                             SYSTEM_TIMEZONE_ERROR_INVALID_TIMEZONE_FILE,
++                             "Not a time zone's name");
++                return FALSE;
++        }
++
++#ifdef __sun
++        /* illumos does not use /etc/localtime, only the name. */
++        return TRUE;
++#endif
++
+         /* If /etc/localtime is a symlink, write a symlink */
+         if (g_file_test (ETC_LOCALTIME, G_FILE_TEST_IS_SYMLINK)) {
+                 if (g_unlink (ETC_LOCALTIME) == 0 &&
+--- a/plugins/datetime/system-timezone.h
++++ b/plugins/datetime/system-timezone.h
+@@ -27,8 +27,8 @@
+ 
+ G_BEGIN_DECLS
+ 
+-#ifdef HAVE_SOLARIS
+-#define SYSTEM_ZONEINFODIR "/usr/share/lib/zoneinfo/tab"
++#ifdef __sun
++#define SYSTEM_ZONEINFODIR "/usr/share/lib/zoneinfo"
+ #else
+ #define SYSTEM_ZONEINFODIR "/usr/share/zoneinfo"
+ #endif

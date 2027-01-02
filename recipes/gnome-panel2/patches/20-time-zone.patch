@@ -1,0 +1,83 @@
+The time zone on illumos is the line TZ= in /etc/default/init, and programs
+find it in their environment: read and watch that file, and change the
+panel's own TZ with it, so that the clock follows at once.
+
+--- a/applets/clock/system-timezone.c
++++ b/applets/clock/system-timezone.c
+@@ -46,6 +46,7 @@
+  * Asia/Kolkata and the old name is not in zone.tab. */
+ 
+ #include <string.h>
++#include <time.h>
+ #include <unistd.h>
+ 
+ #include <glib.h>
+@@ -57,7 +58,12 @@
+ /* Files that we look at and that should be monitored */
+ #define CHECK_NB 5
+ #define ETC_TIMEZONE        "/etc/timezone"
++#ifdef __sun
++/* What /etc/TIMEZONE links to: replacing or watching the link does nothing. */
++#define ETC_TIMEZONE_MAJ    "/etc/default/init"
++#else
+ #define ETC_TIMEZONE_MAJ    "/etc/TIMEZONE"
++#endif
+ #define ETC_RC_CONF         "/etc/rc.conf"
+ #define ETC_SYSCONFIG_CLOCK "/etc/sysconfig/clock"
+ #define ETC_CONF_D_CLOCK    "/etc/conf.d/clock"
+@@ -81,6 +87,7 @@
+ typedef struct {
+         char *tz;
+         char *env_tz;
++        gboolean follow;
+         GFileMonitor *monitors[CHECK_NB];
+ } SystemTimezonePrivate;
+ 
+@@ -188,6 +195,11 @@
+         priv->tz = system_timezone_find ();
+ 
+         priv->env_tz = g_strdup (g_getenv ("TZ"));
++#ifdef __sun
++        /* Programs get TZ from the system when they start. Unless somebody
++         * chose another one for this session, change it with the system's. */
++        priv->follow = priv->env_tz == NULL || strcmp (priv->env_tz, priv->tz) == 0;
++#endif
+ 
+         for (i = 0; i < CHECK_NB; i++) {
+                 GFile     *file;
+@@ -278,6 +290,13 @@
+                 g_free (priv->tz);
+                 priv->tz = new_tz;
+ 
++                if (priv->follow) {
++                        g_free (priv->env_tz);
++                        priv->env_tz = g_strdup (new_tz);
++                        g_setenv ("TZ", new_tz, TRUE);
++                        tzset ();
++                }
++
+                 g_signal_emit (G_OBJECT (user_data),
+                                system_timezone_signals[CHANGED],
+                                0, priv->tz);
+@@ -824,7 +843,7 @@
+ 
+         for (c = tz; *c != '\0'; c++) {
+                 if (!(g_ascii_isalnum (*c) ||
+-                      *c == '/' || *c == '-' || *c == '_'))
++                      *c == '/' || *c == '-' || *c == '_' || *c == '+'))
+                         return FALSE;
+         }
+ 
+--- a/applets/clock/system-timezone.h
++++ b/applets/clock/system-timezone.h
+@@ -27,8 +27,8 @@
+ 
+ G_BEGIN_DECLS
+ 
+-#ifdef HAVE_SOLARIS
+-#define SYSTEM_ZONEINFODIR "/usr/share/lib/zoneinfo/tab"
++#ifdef __sun
++#define SYSTEM_ZONEINFODIR "/usr/share/lib/zoneinfo"
+ #else
+ #define SYSTEM_ZONEINFODIR "/usr/share/zoneinfo"
+ #endif
