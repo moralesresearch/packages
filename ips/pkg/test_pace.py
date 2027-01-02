@@ -13,6 +13,11 @@ import threading
 import time
 from unittest import mock
 
+try:                                    # where OmniOS keeps the modules pkg needs
+    import pkg.site_paths
+    pkg.site_paths.init()
+except ImportError:
+    pass
 import pkg.client.api_errors as api_errors
 import pkg.client.transport.engine as engine
 import pkg.client.transport.exception as tx

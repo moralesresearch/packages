@@ -111,7 +111,7 @@ jobs:
           name: ips-test
           path: results/
       - if: always()
-        run: grep '^PROGRAM RUNS' results/test.log && grep '^WHOLE DESKTOP PASSED' results/test.log
+        run: grep '^PROGRAM RUNS' results/test.log && grep '^WHOLE DESKTOP PASSED' results/test.log && grep '^LOCK SCREEN PASSED' results/test.log
 
   # The same from the real GitHub Pages site: install the first version, then
   # update once the second has been deployed.
