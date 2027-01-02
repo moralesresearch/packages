@@ -14,7 +14,9 @@ for u in joe ann; do
 done; rm -f /tmp/shadow
 
 printf 'auth.notice\t/var/tmp/auth.log\n' >> /etc/syslog.conf; touch /var/tmp/auth.log
-svcadm refresh system-log; sleep 2
+[ ! -f /etc/rsyslog.conf ] || printf 'auth.notice\t/var/tmp/auth.log\n' >> /etc/rsyslog.conf
+svcs -H -o state,fmri 'svc:/system/system-log:*'      # one of the two is on
+svcadm restart $(svcs -H -o state,fmri 'svc:/system/system-log:*' | awk '$1 == "online" {print $2}'); sleep 5
 refused() { grep -c 'lock screen stays closed' /var/tmp/auth.log; }
 
 check=$P/lib/gnome-screensaver/check-password
